@@ -100,6 +100,16 @@ def test_websocket_streams_events(client: TestClient) -> None:
         assert seen.get("telemetry", 0) >= 1
 
 
+def test_scenario_logs_each_line_once(client: TestClient) -> None:
+    # Regression: the scenario runner created a second sequencer on the same tap, so every
+    # protocol line was stored and broadcast twice.
+    assert client.post("/api/scenarios/golden_unit").status_code == 200
+    unit = wait_for_unit(client)
+    tx = [r["text"] for r in client.get(f"/api/units/{unit['id']}/log").json() if r["dir"] == "tx"]
+    assert tx.count("ROBOT1:PICK 1") == 1
+    assert tx.count("PSU1:VOLT 24.000") == 1
+
+
 def test_scenario_endpoint(client: TestClient) -> None:
     assert client.post("/api/scenarios/nope").status_code == 404
     assert client.post("/api/scenarios/clamp_fault").json() == {"started": "clamp_fault"}

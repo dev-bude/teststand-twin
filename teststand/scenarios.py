@@ -90,11 +90,16 @@ async def run_scenario(
     *,
     db: Database | None = None,
     bus: EventBus | None = None,
+    sequencer: Sequencer | None = None,
 ) -> ScenarioResult:
+    """Run one scenario. Pass the caller's ``sequencer`` when one already exists for this
+    station: a second sequencer would subscribe to the same tap and log every line twice."""
     bus = bus or EventBus()
     log_lines: list[str] = []
     unsubscribe = station.tap.subscribe(lambda ev: log_lines.append(ev.text))
-    sequencer = Sequencer(station, sequence, db=db, bus=bus)
+    own_sequencer = sequencer is None
+    if sequencer is None:
+        sequencer = Sequencer(station, sequence, db=db, bus=bus)
     handling = CellHandling(station, slot=sc.unit.slot)
     out = ScenarioResult(sc)
     bus.publish(
@@ -147,7 +152,8 @@ async def run_scenario(
             )
     finally:
         unsubscribe()
-        sequencer.close()
+        if own_sequencer:
+            sequencer.close()
         bus.publish(
             {
                 "type": "scenario",

@@ -67,7 +67,7 @@ const handlers = {
     setState(ev.state);
     buildFaults(ev.faults_available, ev.faults);
     handlers.ready({ problem: ev.not_ready });
-    cell.setScenarios?.(ev.scenarios);
+    buildScenarios(ev.scenarios ?? []);
     refreshRuns();
   },
   telemetry(ev) {
@@ -125,7 +125,7 @@ const handlers = {
     $("speed").value = String(ev.speed);
   },
   scenario(ev) {
-    cell.scenario?.(ev);
+    narration(ev);
   },
   error(ev) {
     log.add({ dir: "evt", device: "UI", text: ev.text, level: "error", sim_t: lastSimT });
@@ -190,6 +190,46 @@ async function api(path, body) {
     throw new Error(detail);
   }
   return res.json();
+}
+
+// ---- scenarios + narration banner ---------------------------------------------------------------
+
+function buildScenarios(list) {
+  $("scenarios").replaceChildren(...list.map((sc) => {
+    const b = document.createElement("button");
+    b.textContent = sc.title;
+    b.title = sc.narration.join("\n");
+    b.dataset.name = sc.name;
+    b.addEventListener("click", () => {
+      if (replay) stopReplay();
+      api(`/api/scenarios/${sc.name}`, {}).catch(() => {});
+    });
+    return b;
+  }));
+}
+
+let narrationTimer = null;
+function narration(ev) {
+  const el = $("narration");
+  const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+  for (const b of $("scenarios").children) b.classList.toggle("running", ev.event !== "end" && b.dataset.name === ev.name);
+  if (ev.event === "start") {
+    clearTimeout(narrationTimer);
+    el.className = "narration";
+    el.innerHTML = `<h4>Scenario: ${esc(ev.title)}<span class="close" title="close">✕</span></h4>` +
+      `<ol>${ev.narration.map((l) => `<li>${esc(l)}</li>`).join("")}</ol><div class="events"></div>`;
+    el.querySelector(".close").onclick = () => el.classList.add("hidden");
+  } else if (ev.event === "fault") {
+    el.querySelector(".events")?.insertAdjacentHTML("beforeend",
+      `<div>fault injected: <b>${esc(ev.name)}</b> ${ev.at === "start" ? "at start" : `before ${esc(ev.at.slice(5))}`}</div>`);
+    log.add({ dir: "evt", device: "SCENARIO", text: `fault injected: ${ev.name} (${ev.at})`, level: "warn", sim_t: lastSimT });
+  } else if (ev.event === "end") {
+    el.classList.add(ev.passed ? "ok" : "bad");
+    el.insertAdjacentHTML("beforeend", `<div class="result">${ev.passed
+      ? "✓ outcome as expected"
+      : `✗ unexpected: ${esc(ev.failures.join("; "))}`}</div>`);
+    narrationTimer = setTimeout(() => el.classList.add("hidden"), 20000);
+  }
 }
 
 function buildFaults(available, active) {

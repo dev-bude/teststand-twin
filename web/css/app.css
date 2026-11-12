@@ -117,9 +117,24 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); f
 .view-toggle button:last-child { border-radius: 0 3px 3px 0; margin-left: -1px; }
 .view-toggle button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 .cell-bottom { display: grid; grid-template-columns: 1fr 1.2fr; gap: 6px; }
-.narration { position: absolute; left: 14px; right: 14px; top: 30px; padding: 8px 10px;
+.narration { position: absolute; left: 14px; right: 14px; bottom: 156px; z-index: 5; padding: 8px 10px 8px 12px;
              background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent);
-             border-radius: 3px; box-shadow: 0 2px 8px rgba(0, 0, 0, .15); }
+             border-radius: 3px; box-shadow: 0 2px 10px rgba(0, 0, 0, .2); font-size: 12px; max-height: 55%;
+             overflow-y: auto; }
+.narration h4 { margin: 0 0 4px; font-size: 13px; display: flex; gap: 8px; align-items: baseline; }
+.narration h4 .close { margin-left: auto; cursor: pointer; color: var(--muted); font-weight: 400; }
+.narration ol { margin: 0; padding-left: 18px; }
+.narration li { margin: 2px 0; }
+.narration .events { margin-top: 4px; color: var(--muted); }
+.narration .events b { color: var(--warn); }
+.narration.ok { border-left-color: var(--pass); }
+.narration.bad { border-left-color: var(--alarm); }
+.narration .result { margin-top: 6px; font-weight: 600; }
+.narration.ok .result { color: var(--pass); }
+.narration.bad .result { color: var(--alarm); }
+.scenarios { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
+.scenarios button { text-align: left; font-size: 11px; padding: 3px 8px; }
+.scenarios button.running { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 
 /* joint panel (teach-pendant style) */
 .joints { background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; padding: 6px 8px;

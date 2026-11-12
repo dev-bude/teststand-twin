@@ -190,6 +190,11 @@ is reserved for abnormal states (alarm red, warning amber) and verdicts. A value
 context — against its limits on a bar or a reference line — not as a bare number.
 | `main.js` | WebSocket with reconnect, controls, replay of stored runs, one `requestAnimationFrame` loop |
 
+**Scenarios in the UI.** The control panel lists every scenario; starting one shows a narration
+banner over the cell view (title, what will happen, each fault as it is injected) and, at the end,
+whether the outcome matched the scenario's expectation. The scenario runs on the runtime's own
+sequencer, so its protocol lines are logged exactly once.
+
 Clicking a log line highlights the step chip it belongs to and moves the plot marker to its
 simulation time (every line carries `sim_t` from the response timestamps).
 

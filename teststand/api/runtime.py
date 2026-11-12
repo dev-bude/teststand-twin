@@ -188,7 +188,12 @@ class Runtime:
         assert self.station is not None and self.sequence is not None
         try:
             await run_scenario(
-                load_scenario(path), self.station, self.sequence, db=self.db, bus=self.bus
+                load_scenario(path),
+                self.station,
+                self.sequence,
+                db=self.db,
+                bus=self.bus,
+                sequencer=self._sequencer,
             )
         except Exception as e:
             log.exception("scenario failed")
