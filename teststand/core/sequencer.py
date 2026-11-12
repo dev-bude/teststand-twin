@@ -247,6 +247,7 @@ class Sequencer:
                         "unit_id": unit_id,
                         "step_id": spec.id,
                         "attempt": attempt,
+                        "sim_t": self._sim_t(),
                     }
                 )
                 t0 = time.perf_counter()
@@ -295,7 +296,7 @@ class Sequencer:
                         attempt,
                         f"{type(e).__name__}: {e}",
                     )
-                self._publish(self._step_event(unit_id, result))
+                self._publish(self._step_event(unit_id, result, self._sim_t()))
                 if result.verdict is Verdict.PASS:
                     break
         return result
@@ -329,10 +330,11 @@ class Sequencer:
         self._publish({"type": "state", "state": state.value, "unit_id": unit_id})
 
     @staticmethod
-    def _step_event(unit_id: int | None, r: StepResult) -> dict[str, Any]:
+    def _step_event(unit_id: int | None, r: StepResult, sim_t: float | None) -> dict[str, Any]:
         return {
             "type": "step",
             "event": "end",
+            "sim_t": sim_t,
             "unit_id": unit_id,
             "step_id": r.step_id,
             "verdict": r.verdict.value,

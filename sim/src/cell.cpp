@@ -108,6 +108,7 @@ void Cell::reset() {
   };
   held_.reset();
   robot_at_ = "HOME";
+  robot_op_.clear();
   bin_pass_.clear();
   bin_fail_.clear();
   fixture_timer_ = 0.0;
@@ -272,6 +273,7 @@ Error Cell::robot_pick(const std::string& source) {
       mount(std::nullopt);
     }));
     robot_at_ = "FIXTURE";
+    robot_op_ = "PICK FIXTURE";
     return std::nullopt;
   }
   char* end = nullptr;
@@ -286,6 +288,7 @@ Error Cell::robot_pick(const std::string& source) {
     cell.reset();
   }));
   robot_at_ = "SLOT" + source;
+  robot_op_ = "PICK SLOT" + source;
   return std::nullopt;
 }
 
@@ -312,6 +315,7 @@ Error Cell::robot_place(const std::string& target) {
     return Error{{err::kRange, "unknown place target " + target}};
   }
   robot_at_ = target;
+  robot_op_ = "PLACE " + target;
   return std::nullopt;
 }
 
@@ -324,6 +328,7 @@ Error Cell::robot_home() {
   prog.push_back({K::Move, p, {}});
   robot_.run(std::move(prog));
   robot_at_ = "HOME";
+  robot_op_ = "HOME";
   return std::nullopt;
 }
 
@@ -460,8 +465,16 @@ std::string Cell::telemetry_json() const {
         {"force", s.force},
         {"T", s.temp},
         {"homed", axis_.homed()},
-        {"state", state}}},
-      {"psu", {{"v", psu_voltage()}, {"i", psu_current()}, {"out", psu_.output}}},
+        {"state", state},
+        {"i_max", axis_.params().i_max},
+        {"t_trip", axis_.params().t_trip},
+        {"backlash", axis_.params().backlash}}},
+      {"psu",
+       {{"v", psu_voltage()},
+        {"i", psu_current()},
+        {"out", psu_.output},
+        {"v_set", psu_.v_set},
+        {"limit", psu_.i_limit}}},
       {"robot",
        {{"j1", q.q1},
         {"j2", q.q2},
@@ -471,7 +484,11 @@ std::string Cell::telemetry_json() const {
         {"gripper", robot_.gripper_closed() ? "CLOSED" : "OPEN"},
         {"holding", held_.has_value()},
         {"unit", serial_or_null(held_)},
-        {"state", robot_name(robot_.state())}}},
+        {"state", robot_name(robot_.state())},
+        {"op", robot_.state() == Robot::State::Idle ? nlohmann::json(nullptr) : nlohmann::json(robot_op_)},
+        {"target", robot_at_},
+        {"tx", stations().at(robot_at_).x},
+        {"ty", stations().at(robot_at_).y}}},
       {"fixture", {{"state", fixture_name(fixture_state_)}, {"unit", serial_or_null(fixture_unit_)}}},
       {"tray", tray},
       {"bins", {{"pass", bin_pass_.size()}, {"fail", bin_fail_.size()}}},

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="isa">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,28 +18,32 @@
     <span id="unit" class="unit">—</span>
     <span id="verdict" class="pill hidden"></span>
     <span id="simt" class="mono muted">t = 0.000 s</span>
+    <button id="theme" title="Switch between ISA-101 grey and dark theme">theme</button>
   </div>
 </header>
 
 <main class="grid">
   <section class="panel cell" aria-label="Cell view">
-    <div class="panel-title">Cell</div>
+    <div class="panel-title">Cell <span class="hint muted">top view · 1 grid square = 50 mm</span></div>
     <canvas id="cell"></canvas>
     <div id="narration" class="narration hidden"></div>
+    <div class="cell-bottom">
+      <div class="joints" id="joints" aria-label="Robot joints"></div>
+      <div class="axisview">
+        <div class="panel-title">DUT axis <span class="hint muted">side view, error ×1000</span><span id="axis-state" class="state-text" style="margin-left:auto"></span></div>
+        <canvas id="axisview"></canvas>
+      </div>
+    </div>
   </section>
 
-  <section class="panel plots" aria-label="Live plots">
-    <div class="panel-title">Signals <span class="muted" id="plot-hint">sim time, last 60 s</span></div>
-    <div class="plot-grid">
-      <div id="plot-pos"></div>
-      <div id="plot-cur"></div>
-      <div id="plot-force"></div>
-      <div id="plot-temp"></div>
-    </div>
+  <section class="panel plots" aria-label="Signals">
+    <div class="panel-title">Signals <span class="hint muted" id="plot-hint">simulation time · bands = test steps · dashed = limits</span></div>
+    <div class="plot-stack" id="plot-stack"></div>
   </section>
 
   <section class="panel timeline" aria-label="Step timeline">
     <div id="chips" class="chips"></div>
+    <div id="details" class="details hidden"></div>
   </section>
 
   <section class="panel log" aria-label="Protocol log">
@@ -58,7 +62,7 @@
       <button id="dl-csv" title="Download as .csv">.csv</button>
     </div>
     <div class="log-head mono">
-      <span>sim t</span><span></span><span>device</span><span>text</span><span class="r">ms</span><span>step</span>
+      <span>sim t [s]</span><span></span><span>device</span><span>text</span><span class="r">ms</span><span>step</span>
     </div>
     <div id="log-view" class="log-view mono" tabindex="0">
       <div id="log-spacer"></div>

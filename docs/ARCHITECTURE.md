@@ -178,9 +178,15 @@ resolution is about 0.1 s of simulation time.
 | Module | Role |
 |---|---|
 | `log.js` | virtualised protocol log (only visible rows in the DOM, 20 000 lines kept); device / level / text filters; follow with auto-pause when scrolling up; `.log` / `.csv` download |
-| `plots.js` | four uPlot charts on simulation time, 60 s window live, whole run in replay; dashed marker at a selected moment |
-| `timeline.js` | handling stages and steps as chips; tooltip with every measurement and its limits |
-| `cell.js` | top view drawn from telemetry: robot by forward kinematics, tray, fixture with carriage, bins, units |
+| `plots.js` | five strips on one simulation-time axis (position, encoder − reference at standstill, current, force, temperature); unit on every axis; background bands = test steps; dashed lines = test limits (amber) and protection thresholds (red), off-scale ones as edge tags; header with live / cursor values, red when outside a limit |
+| `timeline.js` | handling stages and steps as chips; click opens step details: each measurement as a bar against its limits, duration, error, "show in log" |
+| `cell.js` | top view on a 50 mm grid: robot with real proportions (pedestal, link bodies, joint housings, parallel gripper, Z shadow), target ghost + path + tool trail, current operation as caption; teach-pendant joint panel (J1/J2 on bars between limits, Z, gripper, state) |
+| `axisview.js` | DUT axis side view: rail 0…200 mm, carriage at REF1, setpoint marker, encoder − reference error and backlash band drawn ×1000 |
+| `theme.js` | theme tokens; default ISA-101 grey, dark variant |
+
+**Visual rules (ANSI/ISA-101 high-performance HMI).** Equipment and normal values are grey; colour
+is reserved for abnormal states (alarm red, warning amber) and verdicts. A value is shown in
+context — against its limits on a bar or a reference line — not as a bare number.
 | `main.js` | WebSocket with reconnect, controls, replay of stored runs, one `requestAnimationFrame` loop |
 
 Clicking a log line highlights the step chip it belongs to and moves the plot marker to its

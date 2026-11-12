@@ -2,12 +2,25 @@ import { ProtocolLog } from "./log.js";
 import { Plots } from "./plots.js";
 import { Timeline } from "./timeline.js";
 import { CellView } from "./cell.js";
+import { AxisView } from "./axisview.js";
+import { initialTheme, setTheme } from "./theme.js";
 
 const $ = (id) => document.getElementById(id);
 
-const plots = new Plots();
-const timeline = new Timeline($("chips"));
-const cell = new CellView($("cell"));
+setTheme(initialTheme());
+const plots = new Plots($("plot-stack"));
+const cell = new CellView($("cell"), $("joints"));
+const axisView = new AxisView($("axisview"));
+const timeline = new Timeline($("chips"), $("details"), {
+  onFilterLog: (stepId) => {
+    $("search").value = stepId;
+    $("search").dispatchEvent(new Event("input"));
+  },
+  onSelectStep: (stepId) => {
+    const band = plots.bands.findLast?.((b) => b.id === stepId) ?? plots.bands.filter((b) => b.id === stepId).pop();
+    if (band) plots.setMarker(band.t0);
+  },
+});
 const log = new ProtocolLog({
   view: $("log-view"), spacer: $("log-spacer"), rows: $("log-rows"), devFilter: $("dev-filter"),
   levelFilter: $("level-filter"), search: $("search"), follow: $("follow"), count: $("log-count"),
@@ -25,7 +38,8 @@ let faultsActive = new Set();
 
 const handlers = {
   hello(ev) {
-    timeline.setSteps(ev.steps);
+    timeline.setSteps(ev.steps, ev.limits);
+    plots.setLimits(ev.limits);
     $("speed").value = String(ev.speed);
     setState(ev.state);
     buildFaults(ev.faults_available, ev.faults);
@@ -36,8 +50,11 @@ const handlers = {
   telemetry(ev) {
     lastSimT = ev.t;
     $("simt").textContent = `t = ${ev.t.toFixed(3)} s`;
-    cell.update(ev);
-    if (!replay) plots.push(ev);
+    if (!replay) {
+      cell.update(ev);
+      axisView.update(ev);
+      plots.push(ev);
+    }
   },
   log(ev) {
     if (!replay) log.add(ev);
@@ -50,15 +67,18 @@ const handlers = {
     if (replay) return;
     if (ev.event === "start") {
       timeline.stepStart(ev.step_id);
+      plots.stepStart(ev.step_id, ev.sim_t);
       return;
     }
     timeline.stepEnd(ev);
+    plots.stepEnd(ev.step_id, ev.sim_t, ev.verdict);
     log.add(stepEntry(ev, lastSimT));
   },
   unit(ev) {
     if (ev.event === "start") {
       if (!replay) {
         timeline.reset();
+        plots.setBands([]);
         plots.setMarker(null);
       }
       $("unit").textContent = ev.serial ?? "—";
@@ -105,6 +125,7 @@ function frame() {
   log.render();
   plots.render();
   cell.render();
+  axisView.render();
   requestAnimationFrame(frame);
 }
 
@@ -197,6 +218,20 @@ async function startReplay(id) {
     byStep.set(s.step_id, prev);
   }
   for (const ev of byStep.values()) timeline.stepEnd(ev);
+  // Step bands from the protocol log: first and last line of each step in simulation time.
+  const spans = new Map();
+  for (const r of rows) {
+    if (!r.step_id || r.sim_t == null) continue;
+    const sp = spans.get(r.step_id) ?? { id: r.step_id, t0: r.sim_t, t1: r.sim_t, verdict: byStep.get(r.step_id)?.verdict };
+    sp.t0 = Math.min(sp.t0, r.sim_t);
+    sp.t1 = Math.max(sp.t1, r.sim_t);
+    spans.set(r.step_id, sp);
+  }
+  plots.setBands([...spans.values()].sort((a, b) => a.t0 - b.t0));
+  if (frames.length) {
+    cell.update(frames[frames.length - 1]);
+    axisView.update(frames[frames.length - 1]);
+  }
   $("unit").textContent = detail.unit.serial;
   showVerdict(detail.unit.verdict);
   log.setFollow(false);
@@ -213,6 +248,7 @@ function stopReplay() {
   log.clear();
   plots.clear();
   plots.frozen = false;
+  plots.setMarker(null);
   timeline.reset();
   log.setFollow(true);
 }
@@ -230,6 +266,8 @@ $("recover").addEventListener("click", () => api("/api/recover", {}).catch(() =>
 $("speed").addEventListener("change", () => api("/api/speed", { speed: Number($("speed").value) }).catch(() => {}));
 $("runs").addEventListener("change", () => { if ($("runs").value) startReplay($("runs").value); });
 $("live").addEventListener("click", stopReplay);
+$("theme").addEventListener("click", () =>
+  setTheme(document.documentElement.dataset.theme === "dark" ? "isa" : "dark"));
 $("dl-log").addEventListener("click", () => log.download("log"));
 $("dl-csv").addEventListener("click", () => log.download("csv"));
 

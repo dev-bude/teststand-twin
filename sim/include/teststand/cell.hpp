@@ -171,6 +171,7 @@ class Cell {
   Robot robot_;
   std::optional<Unit> held_;
   std::string robot_at_ = "HOME";
+  std::string robot_op_;
   FixtureState fixture_state_ = FixtureState::Open;
   std::optional<Unit> fixture_unit_;
   double fixture_timer_ = 0.0;

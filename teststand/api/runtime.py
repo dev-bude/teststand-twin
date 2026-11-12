@@ -74,6 +74,7 @@ class Runtime:
     _last_recorded: float = -1.0
     _faults: list[str] = field(default_factory=list)
     _last_frame: Frame = field(default_factory=dict)
+    _ready_problem: str | None = None
 
     # ---- lifecycle ----------------------------------------------------------------------------
 
@@ -126,6 +127,9 @@ class Runtime:
             "type": "hello",
             "sequence": self.sequence.name,
             "steps": [s.id for s in self.sequence.steps],
+            "limits": {
+                s.id: {k: v.model_dump() for k, v in s.limits.items()} for s in self.sequence.steps
+            },
             "state": self._sequencer.state.value if self._sequencer else State.IDLE.value,
             "busy": self.busy,
             "unit_id": self.current_unit,
@@ -201,8 +205,8 @@ class Runtime:
         Read from the latest telemetry frame: no commands, so no side effects on the cell
         (a scanner read would, for example, consume a SCAN_FAIL attempt)."""
         f = self._last_frame
-        if not f:
-            return None
+        if not f or self.busy:
+            return None  # during a run units are in the gripper/fixture on purpose
         if f.get("robot", {}).get("state") == "ERROR":
             return "robot in ERROR"
         if f.get("robot", {}).get("holding"):
@@ -262,10 +266,10 @@ class Runtime:
             await asyncio.sleep(0.5)
 
     def _on_frame(self, frame: Frame) -> None:
-        ready_before = self.not_ready()
         self._last_frame = frame
         ready_now = self.not_ready()
-        if ready_now != ready_before:
+        if ready_now != self._ready_problem:
+            self._ready_problem = ready_now
             self.bus.publish({"type": "ready", "problem": ready_now})
         faults = frame.get("faults", [])
         if faults != self._faults:
