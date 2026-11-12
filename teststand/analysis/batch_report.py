@@ -6,7 +6,14 @@ from collections import defaultdict
 from dataclasses import asdict
 from typing import Any
 
-from teststand.analysis.stats import BatchSummary, measurement_stats, pareto, yield_pct
+from teststand.analysis.stats import (
+    WE_RULES,
+    BatchSummary,
+    imr_chart,
+    measurement_stats,
+    pareto,
+    yield_pct,
+)
 from teststand.storage.db import Database
 
 
@@ -50,6 +57,31 @@ def summarize(db: Database, batch_id: int, bins: int = 30) -> BatchSummary:
         pareto=pareto(u["fail_reason"] for u in units if u["verdict"] != "PASS"),
         measurements=stats,
     )
+
+
+def control_chart(
+    db: Database, batch_id: int, step_id: str, name: str, baseline_n: int = 25
+) -> dict[str, Any]:
+    """I-MR chart of one measurement in production order (unit index from the batch serial)."""
+    rows = db.conn.execute(
+        "SELECT u.serial, s.value, s.unit, s.lo, s.hi FROM step_results s "
+        "JOIN units u ON u.id = s.unit_id "
+        "WHERE u.batch_id = ? AND s.step_id = ? AND s.name = ? AND s.value IS NOT NULL",
+        (batch_id, step_id, name),
+    ).fetchall()
+    rows = sorted(rows, key=lambda r: r[0])  # MC<seed>-<index>: lexical = production order
+    chart = imr_chart([r[1] for r in rows], baseline_n)
+    out = asdict(chart)
+    out.update(
+        step_id=step_id,
+        name=name,
+        unit=rows[0][2] if rows else "",
+        lo=rows[0][3] if rows else None,
+        hi=rows[0][4] if rows else None,
+        serials=[r[0] for r in rows],
+        alarms=[{"index": i, "rule": r, "text": WE_RULES[r]} for i, r in chart.alarms],
+    )
+    return out
 
 
 def to_dict(summary: BatchSummary) -> dict[str, Any]:

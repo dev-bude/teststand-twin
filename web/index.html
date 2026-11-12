@@ -64,8 +64,9 @@
       <span id="log-count" class="muted mono"></span>
       <button id="dl-log" title="Download as .log">.log</button>
       <button id="dl-csv" title="Download as .csv">.csv</button>
+      <span class="view-toggle"><button id="log-list" class="on" title="table view">list</button><button id="log-seq" title="swimlane view: host ↔ devices">sequence</button></span>
     </div>
-    <div class="log-head mono">
+    <div class="log-head mono" id="log-head">
       <span>sim t [s]</span><span></span><span>device</span><span>text</span><span class="r">ms</span><span>step</span>
     </div>
     <div id="log-view" class="log-view mono" tabindex="0">
@@ -98,6 +99,12 @@
       <select id="speed">
         <option>0.5</option><option>1</option><option selected>2</option><option>5</option><option>10</option>
       </select>
+    </div>
+    <div class="panel-title">Console <span class="hint muted">talk to the twin directly</span></div>
+    <div class="console">
+      <div id="console-out" class="console-out mono" aria-live="polite"></div>
+      <input id="console-in" class="mono" placeholder="ROBOT1:PICK 3   (↑↓ history)" spellcheck="false" autocomplete="off">
+      <div id="console-quick" class="console-quick"></div>
     </div>
     <div class="panel-title">Scenarios <span class="hint muted">guided demo runs</span></div>
     <div id="scenarios" class="scenarios"></div>

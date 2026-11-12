@@ -163,6 +163,19 @@ class ScpiClient:
                     if last:
                         raise CommError(str(e) or "timeout", command, maybe_executed=True) from e
 
+    async def exchange(self, command: str, timeout: float | None = None) -> Reply:
+        """One raw line out, one line back, nothing interpreted (operator console).
+
+        ``ERR`` replies are returned as text, not raised. A timeout resynchronises the
+        connection and is raised as ``CommError``.
+        """
+        async with self._lock:
+            try:
+                return await self._transact(command, timeout)
+            except (TimeoutError, MalformedReply) as e:
+                await self._resync()
+                raise CommError(str(e) or "timeout", command, maybe_executed=True) from e
+
     async def send(self, command: str) -> None:
         """Send a line that produces no reply (dialects with silent setters)."""
         async with self._lock:

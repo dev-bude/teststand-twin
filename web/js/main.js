@@ -361,6 +361,69 @@ $("theme").addEventListener("click", () =>
 $("dl-log").addEventListener("click", () => log.download("log"));
 $("dl-csv").addEventListener("click", () => log.download("csv"));
 
+// ---- operator console: raw protocol lines to the twin -------------------------------------------
+const QUICK = [
+  "*IDN?", "ROBOT1:HOME", "ROBOT1:PICK 1", "ROBOT1:PLACE FIXTURE", "ROBOT1:PICK FIXTURE",
+  "ROBOT1:PLACE BIN_PASS", "ROBOT1:Z DOWN", "ROBOT1:Z UP", "ROBOT1:GRIP CLOSE", "ROBOT1:GRIP OPEN",
+  "TRAY:LOAD 1 SN-MANUAL", "FIXTURE1:CLAMP", "FIXTURE1:UNCLAMP", "PSU1:VOLT 24", "PSU1:OUTP ON",
+  "DUT:AXIS:ENABLE ON", "DUT:AXIS:HOME", "DUT:AXIS:MOVE:ABS 150", "DUT:AXIS:POS?", "SYST:ERR?",
+];
+const history = [];
+let histPos = 0;
+async function sendCommand(line) {
+  line = line.trim();
+  if (!line) return;
+  history.push(line);
+  histPos = history.length;
+  const out = $("console-out");
+  const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+  out.insertAdjacentHTML("beforeend", `<div class="q">→ ${esc(line)}</div>`);
+  out.scrollTop = out.scrollHeight;
+  try {
+    const r = await api("/api/command", { line });
+    const text = r.reply ?? r.error ?? "(no reply)";
+    const bad = r.reply == null || String(r.reply).startsWith("ERR ");
+    out.insertAdjacentHTML("beforeend", `<div class="a${bad ? " err" : ""}">← ${esc(text)}` +
+      `${r.latency_ms != null ? ` <small>${r.latency_ms} ms</small>` : ""}</div>`);
+  } catch {
+    out.insertAdjacentHTML("beforeend", `<div class="a err">← request failed</div>`);
+  }
+  while (out.children.length > 60) out.firstChild.remove();
+  out.scrollTop = out.scrollHeight;
+}
+$("console-in").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    sendCommand(e.target.value);
+    e.target.value = "";
+  } else if (e.key === "ArrowUp" && histPos > 0) {
+    e.target.value = history[--histPos];
+    e.preventDefault();
+  } else if (e.key === "ArrowDown") {
+    histPos = Math.min(history.length, histPos + 1);
+    e.target.value = history[histPos] ?? "";
+    e.preventDefault();
+  }
+});
+$("console-quick").replaceChildren(...QUICK.map((q) => {
+  const b = document.createElement("button");
+  b.textContent = q;
+  b.title = "send";
+  b.addEventListener("click", () => sendCommand(q));
+  return b;
+}));
+cell3d?.onTableClick?.((x, y) => sendCommand(`ROBOT1:MOVE ${Math.round(x * 1000)} ${Math.round(y * 1000)}`));
+const listHead = $("log-head").innerHTML;
+function setLogMode(mode) {
+  $("log-list").classList.toggle("on", mode === "list");
+  $("log-seq").classList.toggle("on", mode === "seq");
+  $("log-head").classList.toggle("seq", mode === "seq");
+  $("log-view").classList.toggle("seq", mode === "seq");
+  if (mode === "list") $("log-head").innerHTML = listHead;
+  log.setMode(mode, $("log-head"));
+}
+$("log-list").addEventListener("click", () => setLogMode("list"));
+$("log-seq").addEventListener("click", () => setLogMode("seq"));
+
 connect();
 requestAnimationFrame(frame);
 plots.resize();

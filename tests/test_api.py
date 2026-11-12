@@ -100,6 +100,32 @@ def test_websocket_streams_events(client: TestClient) -> None:
         assert seen.get("telemetry", 0) >= 1
 
 
+def test_operator_console_drives_the_twin(client: TestClient) -> None:
+    def cmd(line: str) -> dict[str, Any]:
+        r = client.post("/api/command", json={"line": line})
+        assert r.status_code == 200
+        return dict(r.json())
+
+    assert cmd("*IDN?")["reply"].startswith("TESTSTAND,SIM-CELL")
+    assert cmd("ROBOT1:MOVE 100 250")["reply"] == "OK"
+    assert cmd("*OPC? 10")["reply"] == "1"
+    assert cmd("ROBOT1:POS?")["reply"] == "100.0,250.0,UP"
+    assert cmd("ROBOT1:MOVE 900 0")["reply"] == "ERR 3 target unreachable"
+    assert cmd("ROBOT1:Z DOWN")["reply"] == "OK"
+    assert cmd("*OPC? 5")["reply"] == "1"
+    assert cmd("ROBOT1:MOVE 0 300")["reply"] == "ERR 19 lift Z before moving"
+    assert client.post("/api/command", json={"line": ""}).status_code == 422
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()  # hello
+        cmd("ROBOT1:STATE?")
+        for _ in range(2000):
+            ev = ws.receive_json()
+            if ev["type"] == "log" and ev["channel"] == "console" and ev["text"] == "ROBOT1:STATE?":
+                break
+        else:
+            raise AssertionError("console line not broadcast")
+
+
 def test_batch_endpoints(client: TestClient) -> None:
     assert client.post("/api/batch", json={"units": 0}).status_code == 422
     assert client.post("/api/batch", json={"units": 3, "seed": 5, "workers": 2}).json() == {

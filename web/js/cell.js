@@ -397,7 +397,7 @@ class JointPanel {
       row.v.textContent = `${d.toFixed(1)}°`;
       row.bar.classList.toggle("alarm", d < row.min + 10 || d > row.max - 10);
     }
-    this.rows.z.v.textContent = r.z === "UP" ? "up" : "down (at station)";
+    this.rows.z.v.textContent = r.z === "UP" ? "up" : "down";
     this.rows.grip.v.textContent = `${r.gripper.toLowerCase()}${r.unit ? ` · holding ${r.unit}` : ""}`;
     this.rows.state.v.textContent = `${r.state}${r.op ? ` · ${r.op}` : ""}`;
     this.rows.state.v.classList.toggle("alarm", r.state === "ERROR");

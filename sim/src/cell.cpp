@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
 
@@ -108,6 +109,7 @@ void Cell::reset() {
   };
   held_.reset();
   robot_at_ = "HOME";
+  robot_target_ = stations().at("HOME");
   robot_op_.clear();
   bin_pass_.clear();
   bin_fail_.clear();
@@ -273,6 +275,7 @@ Error Cell::robot_pick(const std::string& source) {
       mount(std::nullopt);
     }));
     robot_at_ = "FIXTURE";
+    robot_target_ = stations().at(robot_at_);
     robot_op_ = "PICK FIXTURE";
     return std::nullopt;
   }
@@ -288,6 +291,7 @@ Error Cell::robot_pick(const std::string& source) {
     cell.reset();
   }));
   robot_at_ = "SLOT" + source;
+  robot_target_ = stations().at(robot_at_);
   robot_op_ = "PICK SLOT" + source;
   return std::nullopt;
 }
@@ -315,6 +319,7 @@ Error Cell::robot_place(const std::string& target) {
     return Error{{err::kRange, "unknown place target " + target}};
   }
   robot_at_ = target;
+  robot_target_ = stations().at(robot_at_);
   robot_op_ = "PLACE " + target;
   return std::nullopt;
 }
@@ -328,8 +333,47 @@ Error Cell::robot_home() {
   prog.push_back({K::Move, p, {}});
   robot_.run(std::move(prog));
   robot_at_ = "HOME";
+  robot_target_ = p;
   robot_op_ = "HOME";
   return std::nullopt;
+}
+
+Error Cell::robot_move(Point p) {
+  if (auto e = robot_ready()) return e;
+  if (!Robot::ik(p)) return Error{{err::kRange, "target unreachable"}};
+  if (robot_.z() == Robot::Z::Down) return Error{{err::kInterlock, "lift Z before moving"}};
+  using K = Robot::Action::Kind;
+  robot_.run({{K::Move, p, {}}});
+  robot_at_.clear();
+  robot_target_ = p;
+  char buf[64];
+  std::snprintf(buf, sizeof(buf), "MOVE %.0f %.0f", p.x * 1e3, p.y * 1e3);
+  robot_op_ = buf;
+  return std::nullopt;
+}
+
+Error Cell::robot_z(bool down) {
+  if (auto e = robot_ready()) return e;
+  if (down && fixture_state_ != FixtureState::Open && near_fixture()) {
+    return Error{{err::kInterlock, "fixture not open"}};
+  }
+  using K = Robot::Action::Kind;
+  robot_.run({{down ? K::ZDown : K::ZUp, robot_.position(), {}}});
+  robot_op_ = down ? "Z DOWN" : "Z UP";
+  return std::nullopt;
+}
+
+Error Cell::robot_grip(bool close) {
+  if (auto e = robot_ready()) return e;
+  using K = Robot::Action::Kind;
+  robot_.run({{close ? K::Close : K::Open, robot_.position(), {}}});
+  robot_op_ = close ? "GRIP CLOSE" : "GRIP OPEN";
+  return std::nullopt;
+}
+
+bool Cell::near_fixture() const {
+  const Point f = stations().at("FIXTURE"), r = robot_.position();
+  return std::hypot(r.x - f.x, r.y - f.y) < 0.045;
 }
 
 Error Cell::fixture_clamp() {
@@ -338,7 +382,9 @@ Error Cell::fixture_clamp() {
   }
   if (fixture_state_ == FixtureState::Clamped) return std::nullopt;
   if (fixture_state_ != FixtureState::Open) return Error{{err::kBusy, "fixture moving"}};
-  if (robot_at_ == "FIXTURE" && (robot_.busy() || robot_.z() == Robot::Z::Down)) {
+  // In the fixture = heading there, or down near it (also after a manual jog).
+  const bool heading_in = robot_at_ == "FIXTURE" && robot_.busy();
+  if (heading_in || (robot_.z() == Robot::Z::Down && near_fixture())) {
     return Error{{err::kInterlock, "robot in fixture"}};
   }
   fixture_state_ = FixtureState::Clamping;
@@ -489,8 +535,8 @@ std::string Cell::telemetry_json() const {
         {"state", robot_name(robot_.state())},
         {"op", robot_.state() == Robot::State::Idle ? nlohmann::json(nullptr) : nlohmann::json(robot_op_)},
         {"target", robot_at_},
-        {"tx", stations().at(robot_at_).x},
-        {"ty", stations().at(robot_at_).y}}},
+        {"tx", robot_target_.x},
+        {"ty", robot_target_.y}}},
       {"fixture",
        {{"state", fixture_name(fixture_state_)},
         {"unit", serial_or_null(fixture_unit_)},

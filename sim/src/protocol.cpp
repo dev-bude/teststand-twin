@@ -420,6 +420,23 @@ const std::map<std::string, Session::Handler>& Session::table() {
     want_args(cmd.args, 1, 1);
     return check(c.robot_place(upper(cmd.args[0])));
   };
+  T["ROBOT1:MOVE"] = [&c, check](const Cmd& cmd) {
+    want_args(cmd.args, 2, 2);
+    const double x = number(cmd.args[0]), y = number(cmd.args[1]);
+    return check(c.robot_move({x * 1e-3, y * 1e-3}));
+  };
+  T["ROBOT1:Z"] = [&c, check](const Cmd& cmd) {
+    want_args(cmd.args, 1, 1);
+    const auto v = upper(cmd.args[0]);
+    if (v != "UP" && v != "DOWN") throw ProtocolError{err::kSyntax, "expected UP|DOWN"};
+    return check(c.robot_z(v == "DOWN"));
+  };
+  T["ROBOT1:GRIP"] = [&c, check](const Cmd& cmd) {
+    want_args(cmd.args, 1, 1);
+    const auto v = upper(cmd.args[0]);
+    if (v != "OPEN" && v != "CLOSE") throw ProtocolError{err::kSyntax, "expected OPEN|CLOSE"};
+    return check(c.robot_grip(v == "CLOSE"));
+  };
   T["ROBOT1:ABORT"] = [&c](const Cmd& cmd) {
     want_args(cmd.args, 0, 0);
     c.robot_abort();

@@ -229,6 +229,44 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); f
 .log-row.step-fail { color: var(--alarm); font-weight: 600; }
 .log-row .step { color: var(--muted); }
 
+/* sequence-diagram mode of the log */
+.log-tools .view-toggle { margin-left: 0; }
+.log-head.seq { grid-template-columns: 74px minmax(0, 1fr); }
+.log-head.seq .lanes { position: relative; height: 14px; }
+.log-head.seq .lanes span { position: absolute; transform: translateX(-50%); font-weight: 600; white-space: nowrap; }
+.log-row.seq { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 6px; padding: 0 6px; }
+.seq-lanes { position: relative; height: var(--row); background: var(--lanes-bg); overflow: visible; }
+.seq-arrow { position: absolute; top: 13px; height: 0; border-top: 1.5px solid var(--tx); }
+.seq-arrow.rx { border-top-style: dashed; border-color: var(--muted); }
+.seq-arrow.error { border-color: var(--alarm); }
+.seq-arrow::after { content: ""; position: absolute; top: -5px; border: 4px solid transparent; }
+.seq-arrow.tx::after { right: -1px; border-left: 6px solid var(--tx); border-right: 0; }
+.seq-arrow.rx::after { left: -1px; border-right: 6px solid var(--muted); border-left: 0; }
+.seq-arrow.error::after { border-left-color: var(--alarm); border-right-color: var(--alarm); }
+.seq-arrow span { position: absolute; left: 4px; right: 4px; top: -13px; font-size: 11px; line-height: 12px;
+                  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.seq-arrow.rx span { color: var(--muted); text-align: right; }
+.seq-arrow.error span { color: var(--alarm); }
+.seq-dot { position: absolute; top: 6px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: var(--evt); }
+.seq-dot.error { background: var(--alarm); } .seq-dot.warn { background: var(--warn); }
+.seq-note { position: absolute; top: 0; font-size: 11px; color: var(--evt); white-space: nowrap; }
+.seq-note.error { color: var(--alarm); } .seq-note.warn { color: var(--warn); }
+.seq-band { position: absolute; inset: 2px 0; font-size: 11px; font-weight: 600; padding-left: 6px; line-height: 14px;
+            border-radius: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seq-band.ok { background: rgba(36, 113, 58, .14); color: var(--pass); }
+.seq-band.bad { background: rgba(200, 16, 30, .14); color: var(--alarm); }
+
+/* operator console */
+.console { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
+.console-out { height: 104px; overflow-y: auto; background: var(--panel-2); border: 1px solid var(--line);
+               border-radius: 3px; padding: 3px 6px; font-size: 11px; line-height: 15px; }
+.console-out .q { color: var(--tx); }
+.console-out .a { color: var(--fg); padding-left: 10px; }
+.console-out .a.err { color: var(--alarm); }
+.console-out .a small { color: var(--muted); }
+.console-quick { display: flex; flex-wrap: wrap; gap: 3px; }
+.console-quick button { font-size: 10px; padding: 1px 5px; font-family: ui-monospace, Consolas, monospace; }
+
 /* controls */
 .controls { grid-area: controls; overflow-y: auto; }
 .controls .panel-title { margin-top: 8px; }
@@ -278,6 +316,16 @@ button.attention { background: var(--warn); color: #1d1503; border-color: var(--
 .p-bar i { display: block; height: 100%; background: var(--sig-a); border-radius: 0 4px 4px 0; }
 .p-n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 .hists .panel-title .mini { margin-left: auto; padding: 1px 8px; font-size: 11px; text-transform: none; letter-spacing: 0; }
+.spc { background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; padding: 6px 8px;
+       margin-bottom: 6px; display: flex; flex-direction: column; gap: 2px; }
+.spc-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+.spc-head .muted { font-size: 11px; }
+.spc canvas.spc-i { width: 100%; height: 170px; }
+.spc canvas.spc-mr { width: 100%; height: 90px; }
+.spc-alarms { font-size: 12px; }
+.spc-alarms .bad { color: var(--alarm); font-weight: 600; }
+.spc-alarms .ok { color: var(--pass); font-weight: 600; }
+.hist-card { cursor: pointer; }
 .hist-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px; }
 .hist-card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 3px; padding: 6px 8px;
              display: flex; flex-direction: column; }

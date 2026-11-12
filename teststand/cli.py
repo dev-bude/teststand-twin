@@ -123,7 +123,7 @@ async def _scenario(args: argparse.Namespace) -> int:
 async def _batch(args: argparse.Namespace) -> int:
     import time
 
-    from teststand.analysis.batch_report import format_text, summarize
+    from teststand.analysis.batch_report import control_chart, format_text, summarize
     from teststand.batch.runner import BatchConfig, BatchProgress, BatchRunner
 
     db = Database(args.db)
@@ -133,6 +133,7 @@ async def _batch(args: argparse.Namespace) -> int:
         workers=args.workers,
         sequence=args.sequence,
         store_log=not args.no_log,
+        drift=args.drift,
     )
     t0 = time.monotonic()
 
@@ -147,7 +148,20 @@ async def _batch(args: argparse.Namespace) -> int:
 
     batch_id = await BatchRunner(cfg, db).run(on_unit=progress)
     print(f"batch {batch_id} finished in {time.monotonic() - t0:.1f} s\n")
-    print(format_text(summarize(db, batch_id)))
+    summary = summarize(db, batch_id)
+    print(format_text(summary))
+    print("\nSPC (I-MR, limits from the first 25 units, Western Electric rules):")
+    for m in summary.measurements:
+        if m.lo is None and m.hi is None:
+            continue
+        chart = control_chart(db, batch_id, m.step_id, m.name)
+        if chart["alarms"]:
+            first = chart["alarms"][0]
+            print(
+                f"  {m.step_id}.{m.name}: {len(chart['alarms'])} alarm(s), first at unit "
+                f"{first['index'] + 1}: rule {first['rule']} ({first['text']})"
+            )
+    print("  (no other alarms)")
     db.close()
     return 0
 
@@ -217,6 +231,12 @@ def main(argv: list[str] | None = None) -> int:
     batch.add_argument("--db", default="teststand.db")
     batch.add_argument("--sequence", type=Path, default=DEFAULT_SEQUENCE)
     batch.add_argument("--no-log", action="store_true", help="do not store the protocol log")
+    batch.add_argument(
+        "--drift",
+        default="none",
+        choices=["none", "backlash_wear", "encoder_drift", "guide_wear"],
+        help="slow process drift over the batch (for SPC demos)",
+    )
 
     scen = sub.add_parser("scenario", parents=[common], help="play demo scenarios")
     scen.add_argument("name", nargs="?", help="scenario name or 'all'")

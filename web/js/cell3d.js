@@ -46,6 +46,24 @@ export class Cell3D {
     new ResizeObserver(() => this.resize()).observe(container);
   }
 
+  // Click (not drag) on the table -> callback with the cell coordinates in metres.
+  onTableClick(fn) {
+    const el = this.renderer.domElement;
+    const ray = new THREE.Raycaster();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    let down = null;
+    el.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
+    el.addEventListener("pointerup", (e) => {
+      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+      const r = el.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, this.camera);
+      const hit = new THREE.Vector3();
+      if (ray.ray.intersectPlane(plane, hit)) fn(hit.x, -hit.z);   // three (x, -z) -> cell (x, y)
+    });
+    el.title = "drag: orbit · wheel: zoom · click on the table: move the robot there";
+  }
+
   resetView() {
     // Operator's position: in front of the bins, looking across the robot towards the tray.
     this.camera.position.set(0.62, 0.78, 0.98);

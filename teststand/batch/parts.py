@@ -34,13 +34,30 @@ PART_VARIATION: dict[str, Normal] = {
 }
 
 
+# Slow process drift over a batch: the parameter's mean moves by this much per unit
+# (tool wear, a loosening coupling, a warming fixture). Used to demonstrate SPC alarms.
+DRIFTS: dict[str, dict[str, float]] = {
+    "none": {},
+    "backlash_wear": {"backlash_m": 1.5e-8},  # +1.5 um per 100 units
+    "encoder_drift": {"enc_scale_err": 1.2e-7},  # +12 ppm per 100 units
+    "guide_wear": {"coulomb_N": 0.006},  # +0.6 N per 100 units
+}
+
+
 def unit_seed(batch_seed: int, index: int) -> int:
     """Simulator seed for one unit (fits the protocol's 32-bit range)."""
     return (batch_seed * 1_000_003 + index * 7919 + 1) % 4_294_967_291
 
 
 def draw_params(
-    batch_seed: int, index: int, variation: dict[str, Normal] = PART_VARIATION
+    batch_seed: int,
+    index: int,
+    variation: dict[str, Normal] = PART_VARIATION,
+    drift: dict[str, float] | None = None,
 ) -> dict[str, float]:
     rng = np.random.default_rng([batch_seed, index])
-    return {key: float(f"{dist.draw(rng):.6g}") for key, dist in sorted(variation.items())}
+    out = {}
+    for key, dist in sorted(variation.items()):
+        v = dist.draw(rng) + (drift or {}).get(key, 0.0) * index
+        out[key] = float(f"{max(v, dist.min) if dist.min is not None else v:.6g}")
+    return out

@@ -75,3 +75,39 @@ def test_measurement_stats() -> None:
     assert m.max == 2.0
     assert sum(m.histogram.counts) == 4
     assert math.isfinite(m.std)
+
+
+def test_imr_limits_from_baseline() -> None:
+    from teststand.analysis.stats import D2, imr_chart
+
+    v = [10.0, 12.0] * 12 + [10.0]  # strictly alternating: MR always 2 -> sigma = 2 / d2
+    c = imr_chart(v, baseline_n=25)
+    assert c.cl == pytest.approx(274 / 25)
+    assert c.sigma == pytest.approx(2.0 / D2)
+    assert c.ucl == pytest.approx(274 / 25 + 3 * 2.0 / D2)
+    assert c.mr_ucl == pytest.approx(3.267 * 2.0)
+    assert c.moving_ranges[0] is None and c.moving_ranges[1] == 2.0
+
+
+def test_western_electric_rules() -> None:
+    from teststand.analysis.stats import western_electric
+
+    # cl 0, sigma 1
+    assert western_electric([0, 0, 3.5, 0], 0.0, 1.0) == [(2, 1)]
+    assert western_electric([0, 2.5, 0.5, 2.2, 0], 0.0, 1.0) == [(3, 2)]
+    assert western_electric([1.5, 1.2, 0.2, 1.1, 1.3, -1], 0.0, 1.0) == [(4, 3)]
+    run = [0.3] * 8
+    assert (7, 4) in western_electric(run, 0.0, 1.0)
+    assert western_electric([0.1, -0.1] * 10, 0.0, 1.0) == []
+    assert western_electric([1, 2, 3], 0.0, 0.0) == []
+
+
+def test_drift_is_detected() -> None:
+    from teststand.analysis.stats import imr_chart
+
+    rng = np.random.default_rng(3)
+    stable = list(rng.normal(5.0, 0.5, 25))
+    drifting = [5.0 + 0.05 * k + rng.normal(0, 0.5) for k in range(100)]
+    c = imr_chart(stable + drifting, baseline_n=25)
+    assert c.alarms, "a steady drift must trip a Western Electric rule"
+    assert min(i for i, _ in c.alarms) >= 25 - 1

@@ -78,3 +78,25 @@ async def test_batch_is_stored_and_summarised() -> None:
     d = to_dict(s)
     assert {"yield_pct", "pareto", "measurements"} <= set(d)
     assert "yield" in format_text(s)
+
+
+async def test_drift_batch_trips_spc_alarm(monkeypatch: pytest.MonkeyPatch) -> None:
+    from teststand.analysis.batch_report import control_chart
+    from teststand.batch import parts
+
+    # Strong backlash wear so a short test batch is enough (+9 um over 60 units). The same
+    # batch without drift is the reference: the Western Electric rules have a false-alarm rate
+    # of their own, so "drift" means clearly more alarms and the late units beyond the limits.
+    monkeypatch.setitem(parts.DRIFTS, "test_wear", {"backlash_m": 1.5e-7})
+    db = Database(":memory:")
+    runs = {}
+    for drift in ("none", "test_wear"):
+        cfg = BatchConfig(units=60, seed=4, workers=4, store_log=False, drift=drift)
+        batch_id = await BatchRunner(cfg, db).run()
+        runs[drift] = control_chart(db, batch_id, "position_accuracy", "bidirectional_um")
+    drifted, stable = runs["test_wear"], runs["none"]
+    assert len(drifted["values"]) == 60
+    assert len(drifted["alarms"]) > len(stable["alarms"]) + 5
+    assert drifted["alarms"][-1]["index"] >= 50
+    late = drifted["values"][-10:]
+    assert sum(late) / len(late) > drifted["ucl"]

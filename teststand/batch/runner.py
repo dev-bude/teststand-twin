@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from teststand.batch.parts import PART_VARIATION, draw_params, unit_seed
+from teststand.batch.parts import DRIFTS, PART_VARIATION, draw_params, unit_seed
 from teststand.core.events import EventBus
 from teststand.core.handling import CellHandling
 from teststand.core.limits import Verdict
@@ -39,6 +39,7 @@ class BatchConfig:
     workers: int = 4
     sequence: Path = REPO_ROOT / "sequences" / "linear_axis.yaml"
     store_log: bool = True
+    drift: str = "none"  # key of batch.parts.DRIFTS
 
 
 @dataclass
@@ -83,6 +84,7 @@ class BatchRunner:
             sequence=self.sequence.name,
             params={
                 "workers": cfg.workers,
+                "drift": cfg.drift,
                 "variation": {k: vars(v) for k, v in PART_VARIATION.items()},
             },
         )
@@ -139,7 +141,7 @@ class BatchRunner:
         # The serial identifies the virtual part: same batch seed + index = same part (its model
         # is seeded from the serial), so a repeated batch re-tests the same parts.
         serial = f"MC{cfg.seed % 10000:04d}-{i + 1:05d}"
-        params = draw_params(cfg.seed, i)
+        params = draw_params(cfg.seed, i, drift=DRIFTS[cfg.drift])
         seed = unit_seed(cfg.seed, i)
         # SIM:SEED resets the whole cell (robot, fixture, bins, faults), so every unit starts
         # from the same defined state whatever happened to the previous one.

@@ -119,6 +119,10 @@ class Cell {
   Error robot_pick(const std::string& source);  // "1".."8" or "FIXTURE"
   Error robot_place(const std::string& target);  // FIXTURE, BIN_PASS, BIN_FAIL
   Error robot_home();
+  // Manual jog (teach-pendant style): free XY move with Z up, Z axis, gripper.
+  Error robot_move(Point p);
+  Error robot_z(bool down);
+  Error robot_grip(bool close);
   void robot_abort() { robot_.abort(); }
   void robot_reset() { robot_.reset(); }
   const Robot& robot() const { return robot_; }
@@ -151,6 +155,7 @@ class Cell {
   void apply_faults();
   void mount(const std::optional<Unit>& unit);
   Error robot_ready() const;
+  bool near_fixture() const;
   std::deque<Robot::Action> program(const std::string& station, bool close,
                                     std::function<void()> transfer) const;
 
@@ -170,7 +175,8 @@ class Cell {
   std::array<std::optional<Unit>, kSlots> tray_{};
   Robot robot_;
   std::optional<Unit> held_;
-  std::string robot_at_ = "HOME";
+  std::string robot_at_ = "HOME";  // named station, or "" after a free jog move
+  Point robot_target_{0.30, 0.20};
   std::string robot_op_;
   FixtureState fixture_state_ = FixtureState::Open;
   std::optional<Unit> fixture_unit_;

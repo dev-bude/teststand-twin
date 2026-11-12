@@ -224,6 +224,29 @@ sorted bars, one histogram per limited measurement (limits dashed, mean as a lin
 in alarm colour and counted in the header), Cpk with a text verdict (capable ≥ 1.33, marginal,
 not capable < 1.00), hover tooltips, and a table view of the same numbers.
 
+## Operator console and manual jog
+
+The control panel has a console: any protocol line goes to the twin over its own connection
+(`POST /api/command`, channel `console`) and the reply comes back verbatim; the same tap logs and
+broadcasts it, so the 3D view, plots and log react to manual commands exactly as to the test.
+Clicking on the table in the 3D view sends `ROBOT1:MOVE x y` to that point. Manual robot
+primitives in the simulator: `ROBOT1:MOVE <x_mm> <y_mm>` (Z must be up, target reachable),
+`ROBOT1:Z UP|DOWN` (refused over a closed fixture), `ROBOT1:GRIP OPEN|CLOSE`. The fixture's
+"robot inside" interlock is evaluated by distance, so it also holds after a free jog.
+
+## Sequence diagram and SPC
+
+- **Protocol as a sequence diagram:** the log panel switches between the list and a swimlane
+  view (host lane + one lane per device): requests as arrows to the device, replies as dashed
+  arrows back with their latency, events as dots, step results as bands. Same virtualised rows,
+  filters and click-to-select as the list.
+- **SPC:** for every limited measurement of a batch, an I-MR chart in production order with
+  limits from the first 25 units (phase I, sigma = MR-bar / 1.128) and the four Western Electric
+  rules (`analysis/stats.py`, `GET /api/batches/{id}/spc`). Batches can carry a slow drift
+  (`--drift backlash_wear | encoder_drift | guide_wear`): the part parameter's mean moves per unit,
+  and the control chart flags it long before the yield collapses. Note that the four rules
+  together also produce some false alarms on a stable process (about one per 90 points).
+
 ## Extension points
 
 **Add an instrument driver:** implement the matching interface in `teststand/hal/interfaces.py`,

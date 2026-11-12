@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from teststand.analysis.batch_report import summarize, to_dict
+from teststand.analysis.batch_report import control_chart, summarize, to_dict
 from teststand.api.runtime import Busy, Runtime, RuntimeConfig
 from teststand.hal.sim_process import REPO_ROOT
 from teststand.report.html import render_unit_report
@@ -45,6 +45,12 @@ class BatchRequest(BaseModel):
     seed: int = Field(default=1, ge=0, le=999_999)
     workers: int = Field(default=4, ge=1, le=16)
     store_log: bool = True
+    drift: str = Field(default="none", pattern=r"^(none|backlash_wear|encoder_drift|guide_wear)$")
+
+
+class CommandRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    line: str = Field(min_length=1, max_length=200, pattern=r"^[ -~]+$")
 
 
 class SpeedRequest(BaseModel):
@@ -120,6 +126,10 @@ def create_app(cfg: RuntimeConfig | None = None, web_dir: Path = WEB_DIR) -> Fas
             raise HTTPException(409, str(e)) from e
         return {"started": name}
 
+    @app.post("/api/command")
+    async def command(req: CommandRequest) -> dict[str, Any]:
+        return await rt.command(req.line)
+
     @app.get("/api/state")
     async def state() -> dict[str, Any]:
         return rt.snapshot()
@@ -159,7 +169,7 @@ def create_app(cfg: RuntimeConfig | None = None, web_dir: Path = WEB_DIR) -> Fas
     @app.post("/api/batch")
     async def batch(req: BatchRequest) -> dict[str, Any]:
         try:
-            rt.start_batch(req.units, req.seed, req.workers, req.store_log)
+            rt.start_batch(req.units, req.seed, req.workers, req.store_log, req.drift)
         except Busy as e:
             raise HTTPException(409, str(e)) from e
         return {"started": True}
@@ -183,6 +193,13 @@ def create_app(cfg: RuntimeConfig | None = None, web_dir: Path = WEB_DIR) -> Fas
         if _db().conn.execute("SELECT 1 FROM batches WHERE id = ?", (batch_id,)).fetchone() is None:
             raise HTTPException(404, "batch not found")
         return to_dict(summarize(_db(), batch_id, bins=max(5, min(bins, 100))))
+
+    @app.get("/api/batches/{batch_id}/spc")
+    async def batch_spc(batch_id: int, step: str, name: str, baseline: int = 25) -> dict[str, Any]:
+        chart = control_chart(_db(), batch_id, step, name, baseline_n=max(5, baseline))
+        if not chart["values"]:
+            raise HTTPException(404, "no values for this measurement")
+        return chart
 
     # ---- live events --------------------------------------------------------------------------
 

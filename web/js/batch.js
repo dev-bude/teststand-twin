@@ -23,6 +23,9 @@ export class BatchView {
           <label>seed <input id="b-seed" type="number" min="0" value="1"></label>
           <label>workers <select id="b-workers"><option>1</option><option>2</option><option selected>4</option><option>8</option></select></label>
           <label class="check"><input id="b-log" type="checkbox" checked> store protocol log</label>
+          <label>drift <select id="b-drift" title="slow process drift over the batch (SPC demo)">
+            <option value="none">none</option><option value="backlash_wear">backlash wear</option>
+            <option value="encoder_drift">encoder drift</option><option value="guide_wear">guide wear</option></select></label>
           <button id="b-start" class="primary">Start batch</button>
           <button id="b-stop" class="danger">Stop</button>
           <select id="b-list" title="stored batches"></select>
@@ -35,6 +38,10 @@ export class BatchView {
           <section class="panel pareto"><div class="panel-title">Failure Pareto <span class="hint muted">units per cause</span></div><div class="pareto-list"></div></section>
           <section class="panel hists"><div class="panel-title">Measurements <span class="hint muted">histogram per limited measurement · dashed = limits · line = mean</span>
             <button id="b-table" class="mini">table view</button></div>
+            <div class="spc"><div class="spc-head"><b>Control chart (I-MR)</b>
+              <select id="b-spc" title="measurement"></select>
+              <span class="muted">production order · limits from the first 25 units (phase I) · Western Electric rules</span></div>
+              <canvas class="spc-i"></canvas><canvas class="spc-mr"></canvas><div class="spc-alarms"></div></div>
             <div class="hist-grid"></div><div class="stats-table hidden"></div></section>
         </div>
       </div>
@@ -51,6 +58,7 @@ export class BatchView {
       $("#b-table", root).textContent = showTable ? "chart view" : "table view";
     });
     onThemeChange(() => this.render());
+    $("#b-spc", root).addEventListener("change", (e) => this.selectSpc(e.target.value));
     new ResizeObserver(() => this.drawHists()).observe($(".hist-grid", root));
   }
 
@@ -74,6 +82,7 @@ export class BatchView {
     const body = {
       units: Number($("#b-units", this.root).value), seed: Number($("#b-seed", this.root).value),
       workers: Number($("#b-workers", this.root).value), store_log: $("#b-log", this.root).checked,
+      drift: $("#b-drift", this.root).value,
     };
     await this.api("/api/batch", body).catch(() => {});
   }
@@ -133,6 +142,17 @@ export class BatchView {
       c.addEventListener("mouseleave", () => this.tooltip.classList.add("hidden"));
     }
     this.drawHists();
+    for (const card of this.root.querySelectorAll(".hist-card")) {
+      card.addEventListener("click", () => {
+        const m = limited[Number(card.querySelector("canvas").dataset.i)];
+        this.selectSpc(`${m.step_id}|${m.name}`);
+      });
+    }
+    const sel = $("#b-spc", this.root);
+    sel.replaceChildren(...limited.map((m) => new Option(`${m.step_id}.${m.name} [${m.unit}]`, `${m.step_id}|${m.name}`)));
+    const keys = limited.map((m) => `${m.step_id}|${m.name}`);
+    if (!keys.includes(this.spcKey)) this.spcKey = keys.find((k) => k.endsWith("|bidirectional_um")) ?? keys[0];
+    this.selectSpc(this.spcKey);
 
     $(".stats-table", this.root).innerHTML = `<table><thead><tr><th>measurement</th><th>unit</th><th class="num">n</th>` +
       `<th class="num">mean</th><th class="num">σ</th><th class="num">min</th><th class="num">max</th><th class="num">lo</th>` +
@@ -143,6 +163,37 @@ export class BatchView {
         `<td class="num">${m.capability.cp == null ? "" : m.capability.cp.toFixed(2)}</td>` +
         `<td class="num">${m.capability.cpk == null ? "" : m.capability.cpk.toFixed(2)}</td><td class="num">${m.fails}</td></tr>`).join("") +
       `</tbody></table>`;
+  }
+
+  async selectSpc(key) {
+    if (!key || this.batchId == null) return;
+    this.spcKey = key;
+    $("#b-spc", this.root).value = key;
+    const [step, name] = key.split("|");
+    this.spc = await this.api(`/api/batches/${this.batchId}/spc?step=${encodeURIComponent(step)}&name=${encodeURIComponent(name)}`)
+      .catch(() => null);
+    this.drawSpc();
+  }
+
+  drawSpc() {
+    const c = this.spc;
+    const box = $(".spc-alarms", this.root);
+    if (!c) { box.textContent = ""; return; }
+    const C = { bar: css("--sig-a"), bad: css("--alarm"), lim: css("--warn"), ink: css("--muted"), line: css("--line"),
+                fg: css("--fg"), band: css("--band") };
+    const alarmAt = new Map(c.alarms.map((a) => [a.index, a.rule]));
+    drawControl($(".spc-i", this.root), c.values, { cl: c.cl, ucl: c.ucl, lcl: c.lcl, base: c.baseline_n,
+      spec: [c.lo, c.hi], alarmAt, title: `individuals [${c.unit}]` }, C);
+    drawControl($(".spc-mr", this.root), c.moving_ranges, { cl: c.mr_bar, ucl: c.mr_ucl, lcl: 0, base: c.baseline_n,
+      spec: [null, null], alarmAt: new Map(), title: `moving range [${c.unit}]` }, C);
+    const byRule = {};
+    for (const a of c.alarms) byRule[a.rule] = (byRule[a.rule] ?? 0) + 1;
+    box.innerHTML = c.alarms.length
+      ? `<span class="bad">✗ ${c.alarms.length} rule violation(s)</span> · first at unit ${c.alarms[0].index + 1} ` +
+        `(${c.serials[c.alarms[0].index]}): rule ${c.alarms[0].rule}, ${c.alarms[0].text}` +
+        ` · by rule: ${Object.entries(byRule).map(([r, n]) => `R${r} ×${n}`).join(", ")}`
+      : `<span class="ok">✓ in control</span>: no Western Electric rule violated`;
+    box.insertAdjacentHTML("beforeend", ` · CL ${fmt(c.cl)} · UCL ${fmt(c.ucl)} · LCL ${fmt(c.lcl)} ${c.unit}`);
   }
 
   drawHists() {
@@ -172,6 +223,79 @@ export class BatchView {
     this.tooltip.style.left = `${e.clientX - rootBox.left + 12}px`;
     this.tooltip.style.top = `${e.clientY - rootBox.top + 12}px`;
   }
+}
+
+// Control chart: values in production order, phase-I zone shaded, CL solid, UCL/LCL dashed,
+// specification limits (amber) when inside the view, rule violations as red points with the
+// rule number.
+function drawControl(canvas, values, o, C) {
+  const dpr = devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const pts = values.map((v, i) => [i, v]).filter(([, v]) => v != null);
+  if (!pts.length) return;
+  const left = 48, right = 70, top = 14, bottom = 16;
+  const pw = w - left - right, ph = h - top - bottom;
+  const ys = [...pts.map(([, v]) => v), o.ucl, o.lcl, o.cl];
+  let y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const pad = 0.08 * (y1 - y0 || 1);
+  y0 -= pad;
+  y1 += pad;
+  const X = (i) => left + (values.length > 1 ? (i / (values.length - 1)) * pw : pw / 2);
+  const Y = (v) => top + ph - ((v - y0) / (y1 - y0)) * ph;
+  ctx.font = "10px system-ui";
+  ctx.fillStyle = C.band;
+  ctx.fillRect(left, top, X(Math.max(0, o.base - 1)) - left, ph);
+  ctx.fillStyle = C.ink;
+  ctx.textAlign = "left";
+  ctx.fillText(`${o.title} · shaded = phase I`, left + 3, top - 3);
+  const hline = (v, color, dash, label) => {
+    if (v == null || v < y0 || v > y1) return;
+    const y = Math.round(Y(v)) + 0.5;
+    ctx.strokeStyle = color;
+    ctx.setLineDash(dash);
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + pw, y); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = color;
+    ctx.textAlign = "left";
+    ctx.fillText(label, left + pw + 4, y + 3);
+  };
+  hline(o.cl, C.fg, [], `CL ${fmt(o.cl)}`);
+  hline(o.ucl, C.ink, [5, 3], `UCL ${fmt(o.ucl)}`);
+  if (o.lcl > y0) hline(o.lcl, C.ink, [5, 3], `LCL ${fmt(o.lcl)}`);
+  hline(o.spec[0], C.lim, [2, 3], `lo ${o.spec[0]}`);
+  hline(o.spec[1], C.lim, [2, 3], `hi ${o.spec[1]}`);
+  ctx.fillStyle = C.ink;
+  ctx.textAlign = "right";
+  for (const v of [y0 + pad, (y0 + y1) / 2, y1 - pad]) ctx.fillText(fmt(v), left - 4, Y(v) + 3);
+  ctx.strokeStyle = C.bar;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  pts.forEach(([i, v], k) => (k ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v))));
+  ctx.stroke();
+  for (const [i, v] of pts) {
+    const rule = o.alarmAt.get(i);
+    ctx.fillStyle = rule ? C.bad : C.bar;
+    ctx.beginPath();
+    ctx.arc(X(i), Y(v), rule ? 3.5 : 1.6, 0, 2 * Math.PI);
+    ctx.fill();
+    if (rule && !o.alarmAt.has(i - 1)) {
+      ctx.fillStyle = C.bad;
+      ctx.textAlign = "center";
+      ctx.fillText(`R${rule}`, X(i), Y(v) - 6);
+    }
+  }
+  ctx.fillStyle = C.ink;
+  ctx.textAlign = "left";
+  ctx.fillText("unit 1", left, h - 3);
+  ctx.textAlign = "right";
+  ctx.fillText(`unit ${values.length}`, left + pw, h - 3);
 }
 
 function drawHistogram(canvas, m, C) {

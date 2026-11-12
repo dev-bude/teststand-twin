@@ -150,3 +150,81 @@ def measurement_stats(
         capability=capability(list(arr), lo, hi),
         histogram=histogram(list(arr), lo, hi, bins),
     )
+
+
+# ---- statistical process control (individuals / moving range) ---------------------------------
+
+D2 = 1.128  # d2 for moving ranges of span 2
+D4 = 3.267  # D4 for the MR chart upper limit
+
+WE_RULES = {
+    1: "1 point beyond 3 sigma",
+    2: "2 of 3 points beyond 2 sigma, same side",
+    3: "4 of 5 points beyond 1 sigma, same side",
+    4: "8 points in a row on one side of the centre line",
+}
+
+
+@dataclass(frozen=True)
+class ControlChart:
+    values: list[float]
+    moving_ranges: list[float | None]
+    baseline_n: int
+    cl: float
+    sigma: float
+    ucl: float
+    lcl: float
+    mr_bar: float
+    mr_ucl: float
+    alarms: list[tuple[int, int]]  # (index, Western Electric rule)
+
+
+def imr_chart(values: Sequence[float], baseline_n: int = 25) -> ControlChart:
+    """I-MR chart with limits from the first ``baseline_n`` points (phase I), Western Electric
+    rules evaluated on all points (phase II). sigma = MR-bar / d2."""
+    v = [float(x) for x in values]
+    mr: list[float | None] = [None] + [abs(v[i] - v[i - 1]) for i in range(1, len(v))]
+    base = v[: max(2, min(baseline_n, len(v)))]
+    base_mr = [abs(base[i] - base[i - 1]) for i in range(1, len(base))]
+    cl = float(np.mean(base)) if base else math.nan
+    mr_bar = float(np.mean(base_mr)) if base_mr else 0.0
+    sigma = mr_bar / D2
+    return ControlChart(
+        values=v,
+        moving_ranges=mr,
+        baseline_n=len(base),
+        cl=cl,
+        sigma=sigma,
+        ucl=cl + 3 * sigma,
+        lcl=cl - 3 * sigma,
+        mr_bar=mr_bar,
+        mr_ucl=D4 * mr_bar,
+        alarms=western_electric(v, cl, sigma),
+    )
+
+
+def western_electric(v: Sequence[float], cl: float, sigma: float) -> list[tuple[int, int]]:
+    """Indices that complete a Western Electric rule (each index reported once, lowest rule)."""
+    if sigma <= 0 or not math.isfinite(sigma):
+        return []
+    z = [(x - cl) / sigma for x in v]
+    hits: dict[int, int] = {}
+
+    def mark(i: int, rule: int) -> None:
+        if i not in hits or rule < hits[i]:
+            hits[i] = rule
+
+    for i, zi in enumerate(z):
+        if abs(zi) > 3:
+            mark(i, 1)
+        for side in (1, -1):
+            w3 = z[max(0, i - 2) : i + 1]
+            if len(w3) == 3 and sum(side * x > 2 for x in w3) >= 2 and side * zi > 2:
+                mark(i, 2)
+            w5 = z[max(0, i - 4) : i + 1]
+            if len(w5) == 5 and sum(side * x > 1 for x in w5) >= 4 and side * zi > 1:
+                mark(i, 3)
+            w8 = z[max(0, i - 7) : i + 1]
+            if len(w8) == 8 and all(side * x > 0 for x in w8):
+                mark(i, 4)
+    return sorted(hits.items())

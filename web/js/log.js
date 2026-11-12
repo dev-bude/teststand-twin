@@ -5,6 +5,9 @@ const MAX_ENTRIES = 20000;
 const DROP = 2000;
 const LEVELS = { info: 0, warn: 1, error: 2 };
 const ARROW = { tx: "→", rx: "←", evt: "•", step: "" };
+// Host side of the conversation in the sequence diagram; device lanes follow the cell layout.
+const HOST_DEVICES = new Set(["HOST", "SEQ", "UI", "SCENARIO", "CLIENT"]);
+const LANE_ORDER = ["SIM", "PSU1", "DMM1", "DUT", "REF1", "LOAD1", "ROBOT1", "FIXTURE1", "SCAN1", "TRAY", "BIN"];
 
 export class ProtocolLog {
   constructor({ view, spacer, rows, devFilter, levelFilter, search, follow, count, onSelect }) {
@@ -115,6 +118,10 @@ export class ProtocolLog {
     const first = Math.max(0, Math.floor(this.view.scrollTop / this.rowH) - 5);
     const count = Math.ceil(this.view.clientHeight / this.rowH) + 10;
     const slice = this.visible.slice(first, first + count);
+    if (this.mode === "seq") {
+      this.currentLanes = this.lanes();
+      this.seqHead();
+    }
     this.rows.style.transform = `translateY(${first * this.rowH}px)`;
     const html = [];
     for (const idx of slice) {
@@ -126,7 +133,64 @@ export class ProtocolLog {
     this.countEl.textContent = `${total}/${this.entries.length + this.offset}`;
   }
 
+  // ---- sequence-diagram mode ------------------------------------------------------------------
+  // Same virtualised rows, drawn as a swimlane diagram: one lane per device plus the host lane.
+  // tx = arrow host → device, rx = dashed arrow device → host with latency, evt = dot on the
+  // lane, step result = band across all lanes. Lane geometry is shared by every row (CSS %).
+
+  setMode(mode, headEl) {
+    this.mode = mode;
+    this.headEl = headEl;
+    this.lanesKey = "";
+    this.dirty = true;
+  }
+
+  lanes() {
+    const seen = [...this.devices].filter((d) => !HOST_DEVICES.has(d));
+    seen.sort((a, b) => (LANE_ORDER.indexOf(a) + 1 || 99) - (LANE_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
+    return ["HOST", ...seen];
+  }
+
+  laneX(name) {
+    const lanes = this.currentLanes;
+    const k = Math.max(0, lanes.indexOf(HOST_DEVICES.has(name) ? "HOST" : name));
+    return ((k + 0.5) / lanes.length) * 100;
+  }
+
+  seqHead() {
+    const lanes = this.currentLanes;
+    const key = lanes.join(",");
+    if (!this.headEl || key === this.lanesKey) return;
+    this.lanesKey = key;
+    this.headEl.innerHTML = `<span>sim t [s]</span><div class="lanes">${lanes.map((l, k) =>
+      `<span style="left:${((k + 0.5) / lanes.length) * 100}%">${l === "HOST" ? "host" : esc(l)}</span>`).join("")}</div>`;
+    // lane lines as one background shared by every row
+    const stops = lanes.map((_, k) => `transparent calc(${((k + 0.5) / lanes.length) * 100}% - 0.5px), var(--line) calc(${((k + 0.5) / lanes.length) * 100}% - 0.5px), var(--line) calc(${((k + 0.5) / lanes.length) * 100}% + 0.5px), transparent calc(${((k + 0.5) / lanes.length) * 100}% + 0.5px)`);
+    this.view.style.setProperty("--lanes-bg", `linear-gradient(90deg, ${stops.join(", ")})`);
+  }
+
+  seqRowHtml(e) {
+    const t = e.sim_t == null ? "" : e.sim_t.toFixed(3);
+    const sel = this.selected === e ? " sel" : "";
+    const lvl = e.level === "error" ? " error" : e.level === "warn" ? " warn" : "";
+    let body;
+    if (e.dir === "step") {
+      const ok = e.verdict === "PASS" || e.verdict === "INFO";
+      body = `<div class="seq-band ${ok ? "ok" : "bad"}">${ok ? "✓" : "✗"} ${esc(e.text)}</div>`;
+    } else if (e.dir === "evt") {
+      const x = this.laneX(e.device ?? "HOST");
+      body = `<i class="seq-dot${lvl}" style="left:${x}%"></i><span class="seq-note${lvl}" style="left:calc(${x}% + 8px)">${esc(e.text)}</span>`;
+    } else {
+      const host = this.laneX("HOST"), dev = this.laneX(e.device ?? "HOST");
+      const a = Math.min(host, dev), w = Math.max(0.5, Math.abs(dev - host));
+      const label = e.dir === "rx" && e.latency_ms != null ? `${e.text} · ${e.latency_ms.toFixed(1)} ms` : e.text;
+      body = `<div class="seq-arrow ${e.dir}${lvl}" style="left:${a}%;width:${w}%"><span title="${esc(e.text)}">${esc(label)}</span></div>`;
+    }
+    return `<div class="log-row seq${sel}" data-i="${e.i}"><span>${t}</span><div class="seq-lanes">${body}</div></div>`;
+  }
+
   rowHtml(e) {
+    if (this.mode === "seq") return this.seqRowHtml(e);
     let cls = e.dir;
     if (e.dir === "step") cls = e.verdict === "PASS" || e.verdict === "INFO" ? "step-pass" : "step-fail";
     else if (e.level === "error") cls += " error";

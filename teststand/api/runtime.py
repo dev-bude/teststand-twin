@@ -17,6 +17,7 @@ from teststand.core.events import Event, EventBus
 from teststand.core.handling import CellHandling
 from teststand.core.sequence import Sequence, load_sequence
 from teststand.core.sequencer import Sequencer, State
+from teststand.hal.scpi_client import CommError, ScpiClient
 from teststand.hal.sim_driver import SimControl
 from teststand.hal.sim_process import REPO_ROOT, SimProcess
 from teststand.hal.station import Station, connect_station
@@ -75,6 +76,7 @@ class Runtime:
     _faults: list[str] = field(default_factory=list)
     _last_frame: Frame = field(default_factory=dict)
     _ready_problem: str | None = None
+    console: ScpiClient | None = None
     _batch_task: asyncio.Task[Any] | None = None
     _batch_runner: Any = None
 
@@ -92,6 +94,10 @@ class Runtime:
         self.sequence = load_sequence(self.cfg.sequence)
         self.station = await connect_station(host, port)
         self.control = SimControl(self.station.safety)
+        # Operator console: its own connection, so a manual command is never stuck behind
+        # a test's *OPC?; its lines go through the same tap (logged, broadcast).
+        self.console = ScpiClient(host, port, tap=self.station.tap, channel="console", timeout=5.0)
+        await self.console.connect()
         await self.control.bench(False)
         if self.cfg.mode == "realtime":
             await self.set_speed(self.cfg.speed)
@@ -114,6 +120,8 @@ class Runtime:
                 await self._tele_task
         if self._sequencer is not None:
             self._sequencer.close()
+        if self.console is not None:
+            await self.console.close()
         if self.station is not None:
             await self.station.close()
         if self.db is not None:
@@ -236,14 +244,21 @@ class Runtime:
     def batch_running(self) -> bool:
         return self._batch_task is not None and not self._batch_task.done()
 
-    def start_batch(self, units: int, seed: int, workers: int, store_log: bool) -> None:
+    def start_batch(
+        self, units: int, seed: int, workers: int, store_log: bool, drift: str = "none"
+    ) -> None:
         from teststand.batch.runner import BatchConfig, BatchRunner
 
         if self.batch_running:
             raise Busy("a batch is already running")
         assert self.db is not None
         cfg = BatchConfig(
-            units=units, seed=seed, workers=workers, sequence=self.cfg.sequence, store_log=store_log
+            units=units,
+            seed=seed,
+            workers=workers,
+            sequence=self.cfg.sequence,
+            store_log=store_log,
+            drift=drift,
         )
         self._batch_runner = BatchRunner(cfg, self.db, self.bus)
         self._batch_task = asyncio.create_task(self._run_batch())
@@ -258,6 +273,23 @@ class Runtime:
     def stop_batch(self) -> None:
         if self._batch_runner is not None:
             self._batch_runner.abort()
+
+    async def command(self, line: str) -> dict[str, Any]:
+        """Send one raw protocol line from the operator console and return the reply."""
+        assert self.console is not None
+        line = line.strip()
+        # A blocking wait must not hold the console longer than the request allows.
+        timeout = 30.0 if line.upper().startswith(("*OPC?", "SIM:WAIT")) else 5.0
+        try:
+            reply = await self.console.exchange(line, timeout)
+        except CommError as e:
+            return {"line": line, "reply": None, "error": str(e)}
+        return {
+            "line": line,
+            "reply": reply.text,
+            "sim_t": reply.sim_t,
+            "latency_ms": round(reply.latency_ms, 2),
+        }
 
     def abort(self) -> None:
         if self._sequencer is not None:

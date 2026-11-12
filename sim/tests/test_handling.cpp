@@ -181,3 +181,34 @@ TEST(Handling, SameUnitSameSeedSameDut) {
   };
   EXPECT_EQ(measure("SN1"), measure("SN1"));
 }
+
+TEST(Jog, FreeMoveZAndGripWithInterlocks) {
+  Cell c;  // bench mode: unit clamped in the fixture
+  ASSERT_FALSE(c.robot_move({0.10, 0.25}));
+  settle(c);
+  EXPECT_NEAR(c.robot().position().x, 0.10, 1e-6);
+  EXPECT_NEAR(c.robot().position().y, 0.25, 1e-6);
+  EXPECT_EQ(c.robot_move({0.70, 0.0})->first, teststand::err::kRange) << "out of reach";
+  ASSERT_FALSE(c.robot_z(true));
+  settle(c);
+  EXPECT_EQ(c.robot().z(), Robot::Z::Down);
+  EXPECT_EQ(c.robot_move({0.2, 0.2})->first, teststand::err::kInterlock) << "lift Z first";
+  ASSERT_FALSE(c.robot_grip(true));
+  settle(c);
+  EXPECT_TRUE(c.robot().gripper_closed());
+  ASSERT_FALSE(c.robot_z(false));
+  settle(c);
+  // Jog over the clamped fixture: lowering Z there is refused.
+  ASSERT_FALSE(c.robot_move({0.40, 0.10}));
+  settle(c);
+  EXPECT_EQ(c.robot_z(true)->first, teststand::err::kInterlock);
+}
+
+TEST(Jog, ClampRefusedWhileRobotIsDownAtTheFixtureAfterAJog) {
+  Cell c = handling_cell();
+  ASSERT_FALSE(c.robot_move({0.40, 0.10}));
+  settle(c);
+  ASSERT_FALSE(c.robot_z(true));  // fixture is open: allowed
+  settle(c);
+  EXPECT_EQ(c.fixture_clamp()->first, teststand::err::kInterlock);
+}
