@@ -98,6 +98,7 @@ class ScpiClient:
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._lock = asyncio.Lock()
+        self._dirty = False
 
     # ---- connection -------------------------------------------------------------------------
 
@@ -202,13 +203,19 @@ class ScpiClient:
     async def _transact(self, command: str, timeout: float | None) -> Reply:
         if self._reader is None or self._writer is None:
             raise CommError("not connected", command)
+        if self._dirty:
+            # A previous exchange was cancelled after sending; its reply may still be in flight.
+            self._event("previous exchange interrupted, resync", level="warn", cmd=command)
+            await self._resync()
         device = self._dev(command)
         self.tap.emit("tx", command, device=device, sim_t=self.last_sim_t, channel=self.channel)
         t0 = time.perf_counter()
         try:
+            self._dirty = True
             self._writer.write((command + "\n").encode("ascii"))
             await self._writer.drain()
             raw = await asyncio.wait_for(self._reader.readline(), timeout or self.timeout)
+            self._dirty = False
         except TimeoutError:
             self._event("timeout", level="error", cmd=command)
             raise
@@ -271,6 +278,7 @@ class ScpiClient:
     async def _resync(self) -> None:
         """Discard stale lines until the reply to a fresh ``*IDN?`` shows up."""
         assert self._reader is not None and self._writer is not None
+        self._dirty = True  # stays set if the resync itself is interrupted
         self._writer.write(b"*IDN?\n")
         await self._writer.drain()
         self.tap.emit(
@@ -291,6 +299,7 @@ class ScpiClient:
             if text.startswith(self.idn_prefix):
                 self.tap.emit("rx", text, device=self._dev("*IDN?"), channel=self.channel)
                 self._event("resynchronised")
+                self._dirty = False
                 return
             self.tap.emit("rx", line, device=self._dev("*IDN?"), level="warn", channel=self.channel)
             self._event(f"discarded stale line {line!r}", level="warn")

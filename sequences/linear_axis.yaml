@@ -1,0 +1,63 @@
+# End-of-line test of the linear direct-drive axis.
+# Limits are derived from docs/MODEL.md; a step without a limit for a value records it as INFO.
+name: linear_axis_eol
+version: 1
+description: EOL test — supply, homing, positioning accuracy, rated speed, thermal soak.
+
+steps:
+  - id: identify
+    use: identify
+    timeout_s: 10
+    on_fail: abort
+
+  - id: power_on
+    use: power_on
+    params: {voltage: 24.0, current_limit: 2.0}
+    limits:
+      idle_current_a: {lo: 0.30, hi: 0.40}
+      supply_voltage_v: {lo: 23.5, hi: 24.5}
+    timeout_s: 5
+    on_fail: abort
+
+  - id: home
+    use: home
+    limits:
+      homing_time_s: {hi: 5.0}
+      home_position_um: {lo: -20, hi: 20}
+    timeout_s: 30
+    retries: 1
+    on_fail: abort
+
+  - id: position_accuracy
+    use: position_accuracy
+    params: {targets_mm: [10, 50, 100, 150, 190], repeats: 3}
+    limits:
+      max_error_um: {lo: -15, hi: 15}
+      repeatability_um: {hi: 3}
+      bidirectional_um: {hi: 10}
+    timeout_s: 120
+    on_fail: continue
+
+  - id: speed_force
+    use: speed_force
+    params: {start_mm: 10, end_mm: 190, speed_mm_s: 200}
+    limits:
+      move_time_s: {hi: 2.0}
+      peak_drive_current_a: {hi: 1.0}
+      peak_force_n: {hi: 10}
+    timeout_s: 60
+    on_fail: continue
+
+  - id: thermal_soak
+    use: thermal_soak
+    params: {cycles: 20, a_mm: 20, b_mm: 180}
+    limits:
+      temp_rise_c: {hi: 8}
+    timeout_s: 300
+    on_fail: continue
+
+  - id: power_off
+    use: power_off
+    limits:
+      off_current_a: {hi: 0.01}
+    timeout_s: 10

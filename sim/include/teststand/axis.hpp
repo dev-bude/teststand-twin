@@ -17,7 +17,7 @@ struct AxisParams {
   double viscous = 15.0;        // b, N*s/m
   double coulomb = 3.0;         // Fc, N
   double stribeck_vel = 1e-4;   // vs, m/s (tanh smoothing of Coulomb friction)
-  double stick_vel = 1e-5;     // m/s, below this the Karnopp stiction model holds the axis
+  double stick_vel = 0.0;      // m/s, below this the Karnopp stiction model holds the axis
   double force_const = 20.0;    // Kf, N/A
   double load_force = 0.0;      // F_load, N
   // Current loop
@@ -39,11 +39,14 @@ struct AxisParams {
   double overcurrent_time = 0.5;  // s
   // Position controller (current command in A per m of error)
   double kp = 8000.0;
-  double ki = 80000.0;
+  double ki = 0.0;
   double kd = 56.0;
   double d_filter_tau = 1e-3;  // s
   double i_zone = 50e-6;       // m, integrate only while |error| is below this
   double i_deadband = 1e-6;    // m, ... and above this (one encoder count)
+  double in_pos_window = 2e-6;  // m, move is complete once |error| stays inside ...
+  double in_pos_time = 0.010;   // s, ... for this long
+  double settle_timeout = 1.0;  // s, or after this long regardless
   bool feed_forward = true;
   // Default trajectory limits
   double vmax = 0.200;  // m/s
@@ -119,6 +122,9 @@ class Axis {
   TrapezoidProfile profile_;
   double profile_t0_ = 0.0;
   bool profiling_ = false;
+  bool settling_ = false;
+  double settle_t0_ = 0.0;
+  double in_pos_time_ = 0.0;
   double x_set_ = 0.0;
 
   double enc_ = 0.0;

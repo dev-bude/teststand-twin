@@ -59,6 +59,10 @@ class Station:
                 failed.append(f"{command}: {e}")
         return failed
 
+    async def wait_idle(self, timeout_s: float = 30.0) -> bool:
+        """Wait until no operation is pending (used before retrying an interrupted step)."""
+        return await self.axis.wait(timeout_s)
+
     async def identify(self) -> dict[str, str]:
         return {
             "PSU": await self.psu.idn(),

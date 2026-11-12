@@ -67,7 +67,7 @@ TEST(Axis, StepResponseSettlesWithBoundedOvershoot) {
   const double overshoot = (peak - target) / target;
   EXPECT_LT(overshoot, 0.05);
   ASSERT_GT(settled_at, 0.0);
-  EXPECT_LT(settled_at, 0.12);
+  EXPECT_LT(settled_at, 0.25);
 }
 
 TEST(Axis, ProfiledMoveEndsOnTarget) {

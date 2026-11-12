@@ -30,9 +30,14 @@ m·dv/dt = Kf·i − b·v − Fc·tanh(v/vs) − F_load
 The friction term is linearised around the current velocity and applied implicitly, so a sharp
 Coulomb characteristic (`vs` = 0.1 mm/s) stays stable at 1 ms.
 
-**Stiction (Karnopp model).** If `|v| < v_stick` and `|Kf·i − F_load| ≤ Fc`, the axis is held
-(`v = 0`). Without it, a residual controller force lets the carriage creep and the
-bidirectional error is not reproducible.
+Near standstill the steep `tanh` acts like a large viscous damper (`Fc/vs` = 30 000 N·s/m). Under
+the proportional term alone the remaining error therefore decays exponentially, with
+`τ = Fc / (Kp·Kf·vs)` ≈ 0.19 s, without overshoot and without stick-slip.
+
+**Stiction (Karnopp model, off by default).** With `stick_vel > 0`: if `|v| < v_stick` and
+`|Kf·i − F_load| ≤ Fc`, the axis is held (`v = 0`). It holds the carriage anywhere within
+`Fc/(Kp·Kf)` ≈ 19 µm of the target, and anything that frees it (an integrator) makes it jump
+through the backlash band — a nice demonstration of stick-slip, but not the default.
 
 ### Current loop
 
@@ -44,7 +49,8 @@ i ← i + (i_cmd − i)·(1 − e^(−dt/τ_i))
 
 ### Position controller
 
-PID on the encoder, with a profile velocity in the derivative path and model-based feed-forward:
+PD on the encoder with a profile velocity in the derivative path and model-based feed-forward;
+an integral term is available but off by default (`Ki = 0`):
 
 ```
 e      = x_set − x_enc
@@ -52,12 +58,18 @@ i_cmd  = Kp·e + Ki·∫e dt + Kd·LPF(v_ff − v_enc) + i_ff
 i_ff   = (m·a_ff + b·v_ff + Fc·tanh(v_ff/vs) + F_load) / Kf
 ```
 
-Anti-windup: the integrator runs only while `i_deadband < |e| < i_zone` (integral separation
-plus a one-count deadband against friction hunting) and not while the output is saturated in
-the direction of the error.
-
 Gains: ωn ≈ 280 rad/s, ζ ≈ 1 (`Kp = m·ωn²/Kf`, `Kd ≈ 2ζωn·m/Kf`).
-Result for a 1 mm raw step: overshoot < 1 %, settling into ±10 µm in ≈ 90 ms.
+Result for a 1 mm raw step: overshoot < 1 %, settling into ±10 µm in ≈ 0.2 s.
+
+**Why no integrator.** Feed-forward covers friction while moving, and the smooth friction lets
+the P term pull the remaining error to zero (see Mechanics). An integrator only helps against a
+constant external load, which this scenario does not have. In tests it overshot the target by
+about 4 µm in both directions, which hides the backlash the test is supposed to find. If enabled
+(`ki_A_per_m_s > 0`) it runs only while settling after a move, inside `i_deadband < |e| < i_zone`,
+and never while the output is saturated in the direction of the error.
+
+**In position.** A move is finished (`*OPC?`, `DUT:AXIS:STATE?` leaves `MOVING`) once the
+trajectory has ended **and** `|e| ≤ in_pos_window` for `in_pos_time`, or after `settle_timeout`.
 
 ### Trajectory
 
@@ -151,7 +163,7 @@ trajectory.
 | `viscous_Ns_per_m` | 15 | N·s/m | `b` |
 | `coulomb_N` | 3.0 | N | `Fc` |
 | `stribeck_vel_m_per_s` | 1e-4 | m/s | `vs`, tanh smoothing |
-| `stick_vel_m_per_s` | 1e-5 | m/s | stiction velocity threshold |
+| `stick_vel_m_per_s` | 0 | m/s | Karnopp stiction threshold (0 = off) |
 | `force_const_N_per_A` | 20 | N/A | `Kf` |
 | `load_force_N` | 0 | N | `F_load` |
 | `i_max_A` | 5.0 | A | current limit |
@@ -167,11 +179,14 @@ trajectory.
 | `t_trip_C` | 85 | °C | overtemperature trip |
 | `overcurrent_time_s` | 0.5 | s | allowed time at the current limit |
 | `kp_A_per_m` | 8000 | A/m | `Kp` |
-| `ki_A_per_m_s` | 80000 | A/(m·s) | `Ki` |
+| `ki_A_per_m_s` | 0 | A/(m·s) | `Ki` (off) |
 | `kd_A_s_per_m` | 56 | A·s/m | `Kd` |
 | `d_filter_tau_s` | 0.001 | s | derivative filter |
 | `i_zone_m` | 50e-6 | m | integrate only below this error |
 | `i_deadband_m` | 1e-6 | m | ... and above this error |
+| `in_pos_window_m` | 2e-6 | m | in-position window |
+| `in_pos_time_s` | 0.010 | s | time inside the window |
+| `settle_timeout_s` | 1.0 | s | move counts as finished after this anyway |
 | `feed_forward` | true | – | model-based feed-forward on/off |
 | `vmax_m_per_s` | 0.200 | m/s | default profile speed |
 | `amax_m_per_s2` | 2.0 | m/s² | default profile acceleration |

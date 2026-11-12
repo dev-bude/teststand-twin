@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from teststand.hal.scpi_client import CommError, InstrumentError, ScpiClient
@@ -85,6 +87,21 @@ async def test_late_reply_is_discarded_by_resync(client: ScpiClient) -> None:
     await client.write("FAULT:CLEAR COMM_DELAY", timeout=1.5)
     assert await client.query_float("PSU1:VOLT?") == 5.0
     assert (await client.query_text("SIM:MODE?")) == "LOCKSTEP"
+
+
+async def test_cancelled_exchange_is_resynced(
+    client: ScpiClient, tap_events: tuple[Tap, list[ProtocolEvent]]
+) -> None:
+    # A step timeout cancels a query after it was sent; its reply arrives later.
+    await client.write("FAULT:SET COMM_DELAY 300", timeout=1.5)
+    task = asyncio.create_task(client.query_text("PSU1:VOLT?"))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await client.write("FAULT:CLEAR COMM_DELAY", timeout=3.0)
+    assert await client.query_text("SIM:MODE?") == "LOCKSTEP"
+    assert any("interrupted" in e.text for e in tap_events[1] if e.dir == "evt")
 
 
 async def test_query_gives_up_after_retries(sim: SimProcess) -> None:

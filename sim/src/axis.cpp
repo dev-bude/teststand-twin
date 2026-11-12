@@ -36,11 +36,15 @@ double Axis::controller(double v_ff, double a_ff) {
   }
   const double unclamped = p_.kp * err + p_.ki * integ_ + p_.kd * d_filt_ + ff;
   const double out = std::clamp(unclamped, -p_.i_max, p_.i_max);
-  // Anti-windup: integrate only close to the setpoint (integral separation), not inside one
-  // encoder count (stops friction hunting), and never while pushing into the current limit.
+  // The integrator runs only while settling into position after a move:
+  // - not during the trajectory: integrating the braking error overshoots the target;
+  // - not while holding: with stiction it slowly builds force until the carriage breaks loose
+  //   (stick-slip) and jumps through the backlash band. Frozen, stiction holds the position.
+  // Plus integral separation (only near the setpoint), a one-count deadband against noise, and
+  // no integration while pushing into the current limit.
   const bool saturated = out != unclamped;
   const bool near = std::abs(err) < p_.i_zone && std::abs(err) > p_.i_deadband;
-  if (near && (!saturated || (unclamped > 0.0) != (err > 0.0))) {
+  if (settling_ && near && (!saturated || (unclamped > 0.0) != (err > 0.0))) {
     integ_ += err * kDt;
   }
   return out;
@@ -61,9 +65,22 @@ void Axis::step() {
       x_set_ = smp.pos;
       v_ff = smp.vel;
       a_ff = smp.acc;
-      if (t_ - profile_t0_ >= profile_.duration()) profiling_ = false;
+      if (t_ - profile_t0_ >= profile_.duration()) {
+        profiling_ = false;
+        settling_ = true;
+        settle_t0_ = t_;
+        in_pos_time_ = 0.0;
+      }
     }
     i_cmd = controller(v_ff, a_ff);
+    // In-position detection: the move counts as finished once the error stayed inside the
+    // window long enough (or the settle timeout expired).
+    if (settling_) {
+      in_pos_time_ = std::abs(x_set_ - enc_) <= p_.in_pos_window ? in_pos_time_ + kDt : 0.0;
+      if (in_pos_time_ >= p_.in_pos_time || t_ - settle_t0_ >= p_.settle_timeout) {
+        settling_ = false;
+      }
+    }
   }
   prev_enc_ = enc_;
 
@@ -133,6 +150,7 @@ void Axis::enable(bool on) {
   }
   enabled_ = on;
   profiling_ = false;
+  settling_ = false;
   homing_ = false;
 }
 
@@ -150,11 +168,16 @@ bool Axis::move_abs(double target, double vmax, double amax) {
                               amax > 0.0 ? amax : p_.amax);
   profile_t0_ = t_;
   profiling_ = true;
+  settling_ = false;
   return true;
 }
 
 void Axis::set_setpoint(double x) {
   profiling_ = false;
+  // A raw jump settles like the end of a move (integrator active until in position).
+  settling_ = true;
+  settle_t0_ = t_;
+  in_pos_time_ = 0.0;
   x_set_ = x;
 }
 
@@ -168,7 +191,7 @@ void Axis::home() {
   homed_ = true;
 }
 
-bool Axis::busy() const { return profiling_ || homing_; }
+bool Axis::busy() const { return profiling_ || settling_ || homing_; }
 
 void Axis::clear_fault() { fault_ = AxisFault::None; }
 
