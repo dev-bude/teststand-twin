@@ -149,6 +149,43 @@ Absolute setpoints (`VOLT 24`, `OUTP ON`, `CONF:CHAN 2`, `ENABLE ON`, `VEL`) are
 `idempotent=True` in the drivers and are resent after a resync. Motion and handling (`MOVE`,
 `HOME`, `PICK`, `PLACE`, `CLAMP`) are never resent; the error carries `maybe_executed=True`.
 
+## Backend and UI (`teststand/api`, `web/`)
+
+`python -m teststand serve` starts a simulator in REALTIME, connects a station and serves the UI.
+`Runtime` owns the simulator process, station, sequencer, database and event bus; one background
+task reads the telemetry stream.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/run` `{serial?, slot, params}` | start one unit through the full cell (409 while busy) |
+| `POST /api/abort`, `POST /api/recover` | operator abort; reset robot/fixture and clear a stranded unit |
+| `POST /api/faults` `{name, on, value?}`, `GET /api/faults` | fault injection |
+| `POST /api/speed` `{speed}` | simulation speed factor |
+| `GET /api/scenarios`, `POST /api/scenarios/{name}` | demo scenarios |
+| `GET /api/units`, `/api/units/{id}`, `…/log`, `…/telemetry`, `…/report` | stored runs, replay data, HTML report |
+| `WS /ws` | `hello` snapshot, then `telemetry`, `log`, `state`, `step`, `unit`, `faults`, `speed`, `scenario`, `error` |
+
+**Control path.** Fault toggles, speed and abort use the station's *safety* connection: the *ctrl*
+connection may be blocked in `*OPC?` for seconds while the test waits for motion.
+
+**Telemetry recording.** While a unit runs, frames are kept at up to 20 Hz of simulation time and
+written to the `telemetry` table at the end of the unit; together with `protocol_log` they replay
+the run in the UI. The stream is paced in wall time (≤ 50 Hz), so at speed ×5 the recorded
+resolution is about 0.1 s of simulation time.
+
+**UI** (vanilla ES modules, no build step, uPlot vendored in `web/vendor/`):
+
+| Module | Role |
+|---|---|
+| `log.js` | virtualised protocol log (only visible rows in the DOM, 20 000 lines kept); device / level / text filters; follow with auto-pause when scrolling up; `.log` / `.csv` download |
+| `plots.js` | four uPlot charts on simulation time, 60 s window live, whole run in replay; dashed marker at a selected moment |
+| `timeline.js` | handling stages and steps as chips; tooltip with every measurement and its limits |
+| `cell.js` | top view drawn from telemetry: robot by forward kinematics, tray, fixture with carriage, bins, units |
+| `main.js` | WebSocket with reconnect, controls, replay of stored runs, one `requestAnimationFrame` loop |
+
+Clicking a log line highlights the step chip it belongs to and moves the plot marker to its
+simulation time (every line carries `sim_t` from the response timestamps).
+
 ## Extension points
 
 **Add an instrument driver:** implement the matching interface in `teststand/hal/interfaces.py`,

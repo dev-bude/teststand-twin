@@ -302,7 +302,9 @@ class Sequencer:
 
     async def _emergency(self, reason: str) -> None:
         log.error("emergency path: %s", reason)
-        self.station.tap.emit("evt", f"EMERGENCY: {reason}", device="SEQ", level="error")
+        self.station.tap.emit(
+            "evt", f"EMERGENCY: {reason}", device="SEQ", level="error", sim_t=self._sim_t()
+        )
         with contextlib.suppress(Exception):
             failed = await self.station.emergency_stop()
             for f in failed:
@@ -323,7 +325,7 @@ class Sequencer:
 
     def _set_state(self, state: State, unit_id: int | None) -> None:
         self.state = state
-        self.station.tap.emit("evt", f"state {state.value}", device="SEQ")
+        self.station.tap.emit("evt", f"state {state.value}", device="SEQ", sim_t=self._sim_t())
         self._publish({"type": "state", "state": state.value, "unit_id": unit_id})
 
     @staticmethod
@@ -371,3 +373,7 @@ class Sequencer:
 
     def _publish(self, event: dict[str, Any]) -> None:
         self.bus.publish(event)
+
+    def _sim_t(self) -> float | None:
+        """Latest simulation time seen on the control connection (for sequencer events)."""
+        return self.station.sim.c.last_sim_t

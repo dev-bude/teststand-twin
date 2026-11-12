@@ -167,6 +167,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     run.add_argument("--report", help="write an HTML unit report to this file")
 
+    serve = sub.add_parser("serve", help="start the web UI (and a simulator)")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--sim", help="host:port of a running simulator (default: start one)")
+    serve.add_argument("--speed", type=float, default=2.0, help="simulation speed factor")
+    serve.add_argument("--db", default="teststand.db")
+    serve.add_argument("--sequence", type=Path, default=DEFAULT_SEQUENCE)
+
     scen = sub.add_parser("scenario", parents=[common], help="play demo scenarios")
     scen.add_argument("name", nargs="?", help="scenario name or 'all'")
     scen.add_argument("--list", action="store_true")
@@ -186,5 +194,15 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_run(args))
     if args.command == "scenario":
         return asyncio.run(_scenario(args))
+    if args.command == "serve":
+        import uvicorn
+
+        from teststand.api.app import create_app
+        from teststand.api.runtime import RuntimeConfig
+
+        cfg = RuntimeConfig(sim=args.sim, speed=args.speed, db_path=args.db, sequence=args.sequence)
+        print(f"teststand UI: http://{args.host}:{args.port}/")
+        uvicorn.run(create_app(cfg), host=args.host, port=args.port, log_level="warning")
+        return 0
     parser.print_help(sys.stderr)
     return 2

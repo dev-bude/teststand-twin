@@ -1,0 +1,108 @@
+"""FastAPI backend against a live simulator (LOCKSTEP, so a unit takes about a second)."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from teststand.api.app import create_app
+from teststand.api.runtime import RuntimeConfig
+from teststand.hal.sim_process import find_simulator
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> Iterator[TestClient]:
+    try:
+        find_simulator()
+    except FileNotFoundError:
+        pytest.skip("teststand-sim not built")
+    app = create_app(RuntimeConfig(mode="lockstep", db_path=str(tmp_path / "api.db")))
+    with TestClient(app) as c:
+        yield c
+
+
+def wait_for_unit(client: TestClient, count: int = 1, timeout: float = 30.0) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        units = client.get("/api/units").json()
+        if len(units) >= count and units[0]["verdict"]:
+            return dict(units[0])
+        time.sleep(0.05)
+    raise AssertionError("unit did not finish")
+
+
+def test_state_and_static_ui(client: TestClient) -> None:
+    st = client.get("/api/state").json()
+    assert st["type"] == "hello" and st["steps"][0] == "identify"
+    assert "ROBOT_COLLISION" in st["faults_available"]
+    assert len(st["scenarios"]) >= 9
+    page = client.get("/")
+    assert page.status_code == 200 and "teststand-twin" in page.text
+    assert client.get("/vendor/uPlot.iife.min.js").status_code == 200
+
+
+def test_run_unit_and_read_back(client: TestClient) -> None:
+    r = client.post("/api/run", json={"serial": "SN123456", "slot": 3})
+    assert r.json() == {"started": True, "serial": "SN123456"}
+    unit = wait_for_unit(client)
+    assert unit["serial"] == "SN123456" and unit["verdict"] == "PASS"
+    detail = client.get(f"/api/units/{unit['id']}").json()
+    assert {s["step_id"] for s in detail["steps"]} >= {"power_on", "thermal_soak"}
+    log = client.get(f"/api/units/{unit['id']}/log").json()
+    assert any(row["text"] == "ROBOT1:PICK 3" for row in log)
+    assert all(row["sim_t"] is not None for row in log if row["device"] == "SEQ")
+    report = client.get(f"/api/units/{unit['id']}/report")
+    assert report.status_code == 200 and "SN123456" in report.text
+    assert client.get("/api/units/999").status_code == 404
+
+
+def test_busy_and_validation(client: TestClient) -> None:
+    assert client.post("/api/run", json={"slot": 9}).status_code == 422
+    assert client.post("/api/run", json={"serial": "bad serial!"}).status_code == 422
+    assert client.post("/api/run", json={"params": {"backlash_m": 2e-5}}).status_code == 200
+    second = client.post("/api/run", json={})
+    if second.status_code == 409:  # still running (usual case)
+        assert "already running" in second.json()["detail"]
+    unit = wait_for_unit(client, count=1)
+    assert unit["verdict"] == "FAIL"  # 20 um backlash part
+
+
+def test_fault_toggle(client: TestClient) -> None:
+    on = client.post("/api/faults", json={"name": "enc_noise", "on": True, "value": 4}).json()
+    assert on["faults"] == ["ENC_NOISE"]
+    off = client.post("/api/faults", json={"name": "ENC_NOISE", "on": False}).json()
+    assert off["faults"] == []
+    assert client.post("/api/faults", json={"name": "NOPE"}).status_code == 404
+
+
+def test_websocket_streams_events(client: TestClient) -> None:
+    with client.websocket_connect("/ws") as ws:
+        hello = ws.receive_json()
+        assert hello["type"] == "hello"
+        client.post("/api/run", json={})
+        seen: dict[str, int] = {}
+        end = None
+        for _ in range(20000):
+            ev = ws.receive_json()
+            seen[ev["type"]] = seen.get(ev["type"], 0) + 1
+            if ev["type"] == "unit" and ev["event"] == "end":
+                end = ev
+                break
+        assert end is not None and end["verdict"] == "PASS"
+        assert seen.get("log", 0) > 100
+        assert seen.get("step", 0) >= 14  # start + end per step
+        assert seen.get("state", 0) >= 5
+        assert seen.get("telemetry", 0) >= 1
+
+
+def test_scenario_endpoint(client: TestClient) -> None:
+    assert client.post("/api/scenarios/nope").status_code == 404
+    assert client.post("/api/scenarios/clamp_fault").json() == {"started": "clamp_fault"}
+    unit = wait_for_unit(client)
+    assert unit["verdict"] == "ERROR"
+    assert client.post("/api/recover").json() == {"recovered": True}

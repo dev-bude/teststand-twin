@@ -1,0 +1,172 @@
+"""FastAPI application: REST for actions and stored data, one WebSocket for live events."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+
+from teststand.api.runtime import Busy, Runtime, RuntimeConfig
+from teststand.hal.sim_process import REPO_ROOT
+from teststand.report.html import render_unit_report
+
+log = logging.getLogger(__name__)
+
+WEB_DIR = REPO_ROOT / "web"
+
+
+class RunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    serial: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,32}$")
+    slot: int = Field(default=1, ge=1, le=8)
+    params: dict[str, float] = Field(default_factory=dict)
+
+
+class FaultRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    on: bool = True
+    value: float | None = None
+
+
+class SpeedRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    speed: float = Field(gt=0, le=100)
+
+
+def create_app(cfg: RuntimeConfig | None = None, web_dir: Path = WEB_DIR) -> FastAPI:
+    rt = Runtime(cfg or RuntimeConfig())
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        await rt.start()
+        try:
+            yield
+        finally:
+            await rt.stop()
+
+    app = FastAPI(title="teststand-twin", lifespan=lifespan)
+    app.state.runtime = rt
+
+    # ---- actions ------------------------------------------------------------------------------
+
+    @app.post("/api/run")
+    async def run(req: RunRequest) -> dict[str, Any]:
+        try:
+            serial = rt.run_unit(req.serial, req.slot, req.params)
+        except Busy as e:
+            raise HTTPException(409, str(e)) from e
+        return {"started": True, "serial": serial}
+
+    @app.post("/api/abort")
+    async def abort() -> dict[str, Any]:
+        rt.abort()
+        return {"aborted": rt.busy}
+
+    @app.post("/api/recover")
+    async def recover() -> dict[str, Any]:
+        try:
+            await rt.recover()
+        except Busy as e:
+            raise HTTPException(409, str(e)) from e
+        return {"recovered": True}
+
+    @app.post("/api/faults")
+    async def faults(req: FaultRequest) -> dict[str, Any]:
+        try:
+            active = await rt.set_fault(req.name.upper(), req.on, req.value)
+        except KeyError as e:
+            raise HTTPException(404, f"unknown fault {req.name}") from e
+        return {"faults": active}
+
+    @app.get("/api/faults")
+    async def get_faults() -> dict[str, Any]:
+        return {"faults": await rt.refresh_faults(), "available": rt.snapshot()["faults_available"]}
+
+    @app.post("/api/speed")
+    async def speed(req: SpeedRequest) -> dict[str, Any]:
+        await rt.set_speed(req.speed)
+        return {"speed": rt.speed}
+
+    @app.get("/api/scenarios")
+    async def scenarios() -> list[dict[str, Any]]:
+        return list(rt.snapshot()["scenarios"])
+
+    @app.post("/api/scenarios/{name}")
+    async def scenario(name: str) -> dict[str, Any]:
+        try:
+            rt.run_scenario(name)
+        except KeyError as e:
+            raise HTTPException(404, f"unknown scenario {name}") from e
+        except Busy as e:
+            raise HTTPException(409, str(e)) from e
+        return {"started": name}
+
+    @app.get("/api/state")
+    async def state() -> dict[str, Any]:
+        return rt.snapshot()
+
+    # ---- stored data --------------------------------------------------------------------------
+
+    def _db() -> Any:
+        assert rt.db is not None
+        return rt.db
+
+    @app.get("/api/units")
+    async def units(limit: int = 50) -> list[dict[str, Any]]:
+        return list(_db().units(limit=limit))
+
+    @app.get("/api/units/{unit_id}")
+    async def unit(unit_id: int) -> dict[str, Any]:
+        u = _db().unit(unit_id)
+        if u is None:
+            raise HTTPException(404, "unit not found")
+        return {"unit": u, "steps": _db().step_results(unit_id)}
+
+    @app.get("/api/units/{unit_id}/log")
+    async def unit_log(unit_id: int) -> list[dict[str, Any]]:
+        return list(_db().protocol_log(unit_id))
+
+    @app.get("/api/units/{unit_id}/telemetry")
+    async def unit_telemetry(unit_id: int) -> list[dict[str, Any]]:
+        return list(_db().telemetry(unit_id))
+
+    @app.get("/api/units/{unit_id}/report", response_class=HTMLResponse)
+    async def unit_report(unit_id: int) -> str:
+        try:
+            return render_unit_report(_db(), unit_id)
+        except KeyError as e:
+            raise HTTPException(404, "unit not found") from e
+
+    @app.get("/api/batches/{batch_id}/stats")
+    async def batch_stats(batch_id: int) -> dict[str, Any]:
+        raise HTTPException(501, "batch statistics arrive with M8")
+
+    # ---- live events --------------------------------------------------------------------------
+
+    @app.websocket("/ws")
+    async def ws(socket: WebSocket) -> None:
+        await socket.accept()
+        queue = rt.bus.queue(maxsize=5000)
+        try:
+            await socket.send_text(json.dumps(rt.snapshot()))
+            while True:
+                event = await queue.get()
+                await socket.send_text(json.dumps(event, default=str))
+        except (WebSocketDisconnect, RuntimeError, asyncio.CancelledError):
+            pass
+        finally:
+            rt.bus.remove_queue(queue)
+
+    if web_dir.exists():
+        app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")
+    return app

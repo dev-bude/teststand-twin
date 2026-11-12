@@ -1,0 +1,231 @@
+import { ProtocolLog } from "./log.js";
+import { Plots } from "./plots.js";
+import { Timeline } from "./timeline.js";
+import { CellView } from "./cell.js";
+
+const $ = (id) => document.getElementById(id);
+
+const plots = new Plots();
+const timeline = new Timeline($("chips"));
+const cell = new CellView($("cell"));
+const log = new ProtocolLog({
+  view: $("log-view"), spacer: $("log-spacer"), rows: $("log-rows"), devFilter: $("dev-filter"),
+  levelFilter: $("level-filter"), search: $("search"), follow: $("follow"), count: $("log-count"),
+  onSelect: (e) => {
+    timeline.highlight(e.step_id);
+    if (e.sim_t != null) plots.setMarker(e.sim_t);
+  },
+});
+
+let replay = false;   // showing a stored run instead of live data
+let lastSimT = null;
+let faultsActive = new Set();
+
+// ---- live events ---------------------------------------------------------------------------
+
+const handlers = {
+  hello(ev) {
+    timeline.setSteps(ev.steps);
+    $("speed").value = String(ev.speed);
+    setState(ev.state);
+    buildFaults(ev.faults_available, ev.faults);
+    cell.setScenarios?.(ev.scenarios);
+    refreshRuns();
+  },
+  telemetry(ev) {
+    lastSimT = ev.t;
+    $("simt").textContent = `t = ${ev.t.toFixed(3)} s`;
+    cell.update(ev);
+    if (!replay) plots.push(ev);
+  },
+  log(ev) {
+    if (!replay) log.add(ev);
+  },
+  state(ev) {
+    setState(ev.state);
+    if (!replay) timeline.stage(ev.state);
+  },
+  step(ev) {
+    if (replay) return;
+    if (ev.event === "start") {
+      timeline.stepStart(ev.step_id);
+      return;
+    }
+    timeline.stepEnd(ev);
+    log.add(stepEntry(ev, lastSimT));
+  },
+  unit(ev) {
+    if (ev.event === "start") {
+      if (!replay) {
+        timeline.reset();
+        plots.setMarker(null);
+      }
+      $("unit").textContent = ev.serial ?? "—";
+      showVerdict(null);
+    } else {
+      $("unit").textContent = ev.serial ?? "—";
+      showVerdict(ev.verdict);
+      refreshRuns();
+    }
+  },
+  faults(ev) {
+    faultsActive = new Set(ev.faults);
+    for (const b of $("faults").children) b.classList.toggle("on", faultsActive.has(b.dataset.name));
+  },
+  speed(ev) {
+    $("speed").value = String(ev.speed);
+  },
+  scenario(ev) {
+    cell.scenario?.(ev);
+  },
+  error(ev) {
+    log.add({ dir: "evt", device: "UI", text: ev.text, level: "error", sim_t: lastSimT });
+  },
+};
+
+function connect() {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onopen = () => setConn(true);
+  ws.onclose = () => {
+    setConn(false);
+    setTimeout(connect, 1000);
+  };
+  ws.onmessage = (msg) => {
+    const ev = JSON.parse(msg.data);
+    handlers[ev.type]?.(ev);
+  };
+}
+
+function frame() {
+  log.render();
+  plots.render();
+  cell.render();
+  requestAnimationFrame(frame);
+}
+
+// ---- helpers ---------------------------------------------------------------------------------
+
+function setConn(on) {
+  $("conn").textContent = on ? "online" : "offline";
+  $("conn").className = `pill ${on ? "on" : "off"}`;
+}
+
+function setState(state) {
+  $("state").textContent = state;
+}
+
+function showVerdict(v) {
+  const el = $("verdict");
+  el.className = `pill ${v ?? ""} ${v ? "" : "hidden"}`;
+  el.textContent = v ?? "";
+}
+
+function stepEntry(ev, simT) {
+  const ms = (ev.measurements ?? [])
+    .filter((m) => m.verdict !== "INFO")
+    .map((m) => `${m.name}=${m.value.toPrecision(4)}${m.unit ? " " + m.unit : ""}${m.verdict === "FAIL" ? " ✗" : ""}`);
+  const text = `${ev.step_id} ${ev.verdict}${ev.error ? `: ${ev.error}` : ""}${ms.length ? "  " + ms.join(", ") : ""}`;
+  return { dir: "step", device: "SEQ", text, level: ev.verdict === "PASS" ? "info" : "error",
+           verdict: ev.verdict, step_id: ev.step_id, unit_id: ev.unit_id, sim_t: simT };
+}
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => ({}))).detail ?? res.statusText;
+    handlers.error({ text: `${path}: ${detail}` });
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+function buildFaults(available, active) {
+  faultsActive = new Set(active);
+  $("faults").replaceChildren(...available.map((name) => {
+    const b = document.createElement("button");
+    b.textContent = name.toLowerCase().replace(/_/g, " ");
+    b.dataset.name = name;
+    b.classList.toggle("on", faultsActive.has(name));
+    b.addEventListener("click", () => api("/api/faults", { name, on: !faultsActive.has(name) }).catch(() => {}));
+    return b;
+  }));
+}
+
+async function refreshRuns() {
+  const units = await api("/api/units?limit=50").catch(() => []);
+  const sel = $("runs");
+  const current = sel.value;
+  sel.replaceChildren(new Option("— replay a stored run —", ""), ...units.map((u) =>
+    new Option(`#${u.id} ${u.serial} ${u.verdict ?? "…"} ${(u.started_at ?? "").slice(11, 19)}`, u.id)));
+  sel.value = current;
+}
+
+// ---- replay ------------------------------------------------------------------------------------
+
+async function startReplay(id) {
+  const [detail, rows, frames] = await Promise.all([
+    api(`/api/units/${id}`), api(`/api/units/${id}/log`), api(`/api/units/${id}/telemetry`),
+  ]);
+  replay = true;
+  $("mode").textContent = `REPLAY #${id}`;
+  $("mode").className = "pill replay";
+  $("live").disabled = false;
+  $("report").hidden = false;
+  $("report").href = `/api/units/${id}/report`;
+  log.clear();
+  plots.clear();
+  plots.frozen = true;
+  plots.setMarker(null);
+  for (const f of frames) plots.push(f);
+  for (const r of rows) log.add({ ...r, ts: r.ts?.slice(11) });
+  timeline.reset();
+  const byStep = new Map();
+  for (const s of detail.steps) {
+    const prev = byStep.get(s.step_id) ?? { step_id: s.step_id, verdict: s.verdict, measurements: [], error: s.error,
+                                            duration_ms: s.duration_ms };
+    if (s.name) prev.measurements.push({ name: s.name, value: s.value, unit: s.unit, lo: s.lo, hi: s.hi, verdict: s.verdict });
+    if (s.verdict === "FAIL" || s.verdict === "ERROR") prev.verdict = s.verdict;
+    byStep.set(s.step_id, prev);
+  }
+  for (const ev of byStep.values()) timeline.stepEnd(ev);
+  $("unit").textContent = detail.unit.serial;
+  showVerdict(detail.unit.verdict);
+  log.setFollow(false);
+  if (!frames.length) handlers.error({ text: `unit #${id} has no telemetry (LOCKSTEP run)` });
+}
+
+function stopReplay() {
+  replay = false;
+  $("mode").textContent = "LIVE";
+  $("mode").className = "pill";
+  $("live").disabled = true;
+  $("report").hidden = true;
+  $("runs").value = "";
+  log.clear();
+  plots.clear();
+  plots.frozen = false;
+  timeline.reset();
+  log.setFollow(true);
+}
+
+// ---- controls ----------------------------------------------------------------------------------
+
+for (let s = 1; s <= 8; s++) $("slot").append(new Option(`slot ${s}`, s));
+$("run").addEventListener("click", () => {
+  if (replay) stopReplay();
+  api("/api/run", { serial: $("serial").value.trim() || null, slot: Number($("slot").value),
+                    params: JSON.parse($("part").value) }).catch(() => {});
+});
+$("abort").addEventListener("click", () => api("/api/abort", {}).catch(() => {}));
+$("recover").addEventListener("click", () => api("/api/recover", {}).catch(() => {}));
+$("speed").addEventListener("change", () => api("/api/speed", { speed: Number($("speed").value) }).catch(() => {}));
+$("runs").addEventListener("change", () => { if ($("runs").value) startReplay($("runs").value); });
+$("live").addEventListener("click", stopReplay);
+$("dl-log").addEventListener("click", () => log.download("log"));
+$("dl-csv").addEventListener("click", () => log.download("csv"));
+
+connect();
+requestAnimationFrame(frame);
+plots.resize();

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>teststand-twin</title>
+<link rel="stylesheet" href="vendor/uPlot.min.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">teststand-twin <span class="sub">EOL test cell · linear axis</span></div>
+  <div class="status">
+    <span id="conn" class="pill off">offline</span>
+    <span id="mode" class="pill">LIVE</span>
+    <span id="state" class="pill">IDLE</span>
+    <span id="unit" class="unit">—</span>
+    <span id="verdict" class="pill hidden"></span>
+    <span id="simt" class="mono muted">t = 0.000 s</span>
+  </div>
+</header>
+
+<main class="grid">
+  <section class="panel cell" aria-label="Cell view">
+    <div class="panel-title">Cell</div>
+    <canvas id="cell"></canvas>
+    <div id="narration" class="narration hidden"></div>
+  </section>
+
+  <section class="panel plots" aria-label="Live plots">
+    <div class="panel-title">Signals <span class="muted" id="plot-hint">sim time, last 60 s</span></div>
+    <div class="plot-grid">
+      <div id="plot-pos"></div>
+      <div id="plot-cur"></div>
+      <div id="plot-force"></div>
+      <div id="plot-temp"></div>
+    </div>
+  </section>
+
+  <section class="panel timeline" aria-label="Step timeline">
+    <div id="chips" class="chips"></div>
+  </section>
+
+  <section class="panel log" aria-label="Protocol log">
+    <div class="log-tools">
+      <div class="panel-title">Protocol</div>
+      <div id="dev-filter" class="dev-filter"></div>
+      <select id="level-filter" title="Minimum level">
+        <option value="info">all levels</option>
+        <option value="warn">warn + error</option>
+        <option value="error">errors only</option>
+      </select>
+      <input id="search" type="search" placeholder="search…" spellcheck="false">
+      <button id="follow" class="toggle on" title="Auto-scroll">follow</button>
+      <span id="log-count" class="muted mono"></span>
+      <button id="dl-log" title="Download as .log">.log</button>
+      <button id="dl-csv" title="Download as .csv">.csv</button>
+    </div>
+    <div class="log-head mono">
+      <span>sim t</span><span></span><span>device</span><span>text</span><span class="r">ms</span><span>step</span>
+    </div>
+    <div id="log-view" class="log-view mono" tabindex="0">
+      <div id="log-spacer"></div>
+      <div id="log-rows"></div>
+    </div>
+  </section>
+
+  <section class="panel controls" aria-label="Controls">
+    <div class="panel-title">Run</div>
+    <div class="row">
+      <input id="serial" placeholder="serial (auto)" spellcheck="false">
+      <select id="slot" title="Tray slot"></select>
+    </div>
+    <div class="row">
+      <select id="part" title="Part parameters">
+        <option value="{}">nominal part</option>
+        <option value='{"backlash_m": 1.8e-5}'>worn: backlash 18 µm</option>
+        <option value='{"coulomb_N": 9}'>stiff guide: friction ×3</option>
+        <option value='{"enc_scale_err": 9e-5}'>encoder scale +90 ppm</option>
+      </select>
+    </div>
+    <div class="row">
+      <button id="run" class="primary">Start unit</button>
+      <button id="abort" class="danger">Abort</button>
+      <button id="recover" title="Reset robot/fixture, clear stranded unit">Recover</button>
+    </div>
+    <div class="row">
+      <label for="speed">Speed</label>
+      <select id="speed">
+        <option>0.5</option><option>1</option><option selected>2</option><option>5</option><option>10</option>
+      </select>
+    </div>
+    <div class="panel-title">Faults</div>
+    <div id="faults" class="faults"></div>
+    <div class="panel-title">Stored runs</div>
+    <div class="row">
+      <select id="runs"><option value="">— replay a stored run —</option></select>
+    </div>
+    <div class="row">
+      <button id="live" disabled>Back to live</button>
+      <a id="report" class="button" target="_blank" rel="noopener" hidden>Report</a>
+    </div>
+  </section>
+</main>
+
+<script src="vendor/uPlot.iife.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
