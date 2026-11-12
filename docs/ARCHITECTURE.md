@@ -55,7 +55,7 @@ The PSU driver is chosen by configuration (`{"driver": "sim"}` or
 
 | Situation | Query | Setting / motion command |
 |---|---|---|
-| timeout, malformed reply | resync, send again (`retries` times) | resync, raise `CommError(maybe_executed=True)` |
+| timeout, malformed reply | resync, send again (`retries` times) | idempotent setpoint: resync, resend; motion/handling: resync, raise `CommError(maybe_executed=True)` |
 | `ERR <code>` | `InstrumentError(code)` | `InstrumentError(code)` |
 
 Resync sends `*IDN?` and discards lines until the identification arrives, so a late reply to a
@@ -117,6 +117,37 @@ traceability), `step_results`, `protocol_log` (every tap event of the unit), `te
 
 **Report.** `python -m teststand run --report unit.html` writes a self-contained HTML page:
 verdict, every measurement as a limit bar, instrument IDs, protocol log excerpt.
+
+## Cell flow and scenarios (`core/handling.py`, `scenarios.py`)
+
+`CellHandling` provides the sequencer hooks: `load` (pick from the tray, place in the fixture,
+clamp), `scan` (read the serial, with retries) and `unload` (unclamp, pick, place in the PASS or
+FAIL bin). After every motion it checks the device state, so a collision or a clamp fault becomes
+an ERROR with the device's code and takes the emergency path (robot abort, drive off, supply off).
+`recover()` resets robot and fixture and moves a stranded unit to the FAIL bin.
+
+**Scenarios** (`scenarios/*.yaml`, `python -m teststand scenario --list`) script a demo run: the
+unit and its part parameters, which fault to inject at the start or before a given step, the
+narration text, and the expected verdict, reason, log line and bin counts. The same runner feeds
+the CLI, the UI and pytest, so every scenario is also an integration test.
+
+| Scenario | Shows |
+|---|---|
+| golden_unit | full cycle, PASS bin |
+| backlash_out_of_spec | worn part (part parameter, nothing injected) → FAIL bin |
+| robot_collision | ERR 17 → emergency path → recovery → retest PASS |
+| comm_garbage_resync | corrupted / lost replies → resync, query asked again, idempotent setter resent |
+| lost_motion_reply | lost reply to `MOVE` → not resent, safe stop |
+| overheat_trip | blocked cooling → ERR 21 trip during the test |
+| clamp_fault | ERR 18 → no power is ever applied |
+| scan_retry | two failed reads → retry → PASS |
+| psu_dropout | supply collapses mid-test → drive drops out → safe stop |
+
+### Retry policy for setting commands
+
+Absolute setpoints (`VOLT 24`, `OUTP ON`, `CONF:CHAN 2`, `ENABLE ON`, `VEL`) are marked
+`idempotent=True` in the drivers and are resent after a resync. Motion and handling (`MOVE`,
+`HOME`, `PICK`, `PLACE`, `CLAMP`) are never resent; the error carries `maybe_executed=True`.
 
 ## Extension points
 

@@ -1,0 +1,13 @@
+name: overheat_trip
+title: Blocked cooling — overtemperature trip
+narration:
+  - The cooling path of this unit is blocked; its temperature climbs from the moment it is powered.
+  - At 85 °C the drive trips and disables itself (ERR 21).
+  - The sequencer takes the emergency path and records the trip as the cause.
+seed: 5
+unit: {serial: SN000421, slot: 5}
+faults:
+  - {at: start, set: OVERHEAT, value: 20}
+expect:
+  verdict: ERROR
+  reason_contains: "21"

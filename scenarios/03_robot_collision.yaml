@@ -1,0 +1,17 @@
+name: robot_collision
+title: Robot collision and recovery
+narration:
+  - The robot hits an obstacle on its way to the tray.
+  - The cell stops on the emergency path; the cause (ERR 17) is recorded with the unit.
+  - Recovery resets the robot and clears the cell; the unit is tested again and passes.
+seed: 3
+unit: {serial: SN000419, slot: 3}
+faults:
+  - {at: start, set: ROBOT_COLLISION}
+expect:
+  verdict: ERROR
+  reason_contains: ERR 17
+recover_and_retest:
+  expect:
+    verdict: PASS
+    bins: [1, 0]

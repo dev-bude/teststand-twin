@@ -30,7 +30,8 @@ if(WIN32)
 endif()
 
 add_library(simcore
-  src/version.cpp src/trajectory.cpp src/axis.cpp src/config.cpp src/cell.cpp src/protocol.cpp)
+  src/version.cpp src/trajectory.cpp src/axis.cpp src/config.cpp src/cell.cpp src/protocol.cpp
+  src/robot.cpp)
 target_include_directories(simcore PUBLIC include)
 target_link_libraries(simcore PUBLIC nlohmann_json::nlohmann_json)
 target_compile_definitions(simcore PUBLIC TESTSTAND_SIM_VERSION="${PROJECT_VERSION}")
@@ -53,7 +54,7 @@ if(BUILD_TESTING)
   FetchContent_MakeAvailable(googletest)
   add_executable(sim_tests
     tests/test_version.cpp tests/test_trajectory.cpp tests/test_axis.cpp tests/test_config.cpp
-    tests/test_protocol.cpp tests/test_golden.cpp)
+    tests/test_protocol.cpp tests/test_golden.cpp tests/test_handling.cpp)
   target_compile_definitions(sim_tests PRIVATE
     TESTSTAND_DEFAULT_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/config/default.json"
     TESTSTAND_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../tests/golden")

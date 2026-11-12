@@ -75,6 +75,14 @@ SimConfig parse_config(const std::string& json_text) {
   return cfg;
 }
 
+bool set_axis_param(AxisParams& p, const std::string& key, double value) {
+  auto fields = axis_fields(p);
+  const auto it = fields.find(key);
+  if (it == fields.end()) return false;
+  *it->second = value;
+  return true;
+}
+
 SimConfig load_config(const std::string& path) {
   std::ifstream in(path);
   if (!in) throw std::runtime_error("cannot open config: " + path);

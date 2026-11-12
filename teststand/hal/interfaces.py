@@ -89,3 +89,69 @@ class LoadCell(Instrument):
     @abstractmethod
     async def force(self) -> float:
         """Force in N."""
+
+
+class RobotState(Enum):
+    IDLE = "IDLE"
+    MOVING = "MOVING"
+    ERROR = "ERROR"
+
+
+class Robot(Instrument):
+    """Handling robot with named stations: tray slots ``1..n``, ``FIXTURE``, ``BIN_PASS``,
+    ``BIN_FAIL``. Motion commands start the motion; :meth:`wait` waits for it."""
+
+    @abstractmethod
+    async def home(self) -> None: ...
+
+    @abstractmethod
+    async def pick(self, source: str) -> None: ...
+
+    @abstractmethod
+    async def place(self, target: str) -> None: ...
+
+    @abstractmethod
+    async def abort(self) -> None: ...
+
+    @abstractmethod
+    async def reset(self) -> None: ...
+
+    @abstractmethod
+    async def state(self) -> RobotState: ...
+
+    @abstractmethod
+    async def holding(self) -> str | None:
+        """Serial of the unit in the gripper, if any."""
+
+    @abstractmethod
+    async def wait(self, timeout_s: float) -> bool: ...
+
+
+class FixtureState(Enum):
+    OPEN = "OPEN"
+    MOVING = "MOVING"
+    CLAMPED = "CLAMPED"
+    FAULT = "FAULT"
+
+
+class Fixture(Instrument):
+    @abstractmethod
+    async def clamp(self) -> None: ...
+
+    @abstractmethod
+    async def unclamp(self) -> None: ...
+
+    @abstractmethod
+    async def reset(self) -> None: ...
+
+    @abstractmethod
+    async def state(self) -> FixtureState: ...
+
+    @abstractmethod
+    async def wait(self, timeout_s: float) -> bool: ...
+
+
+class Scanner(Instrument):
+    @abstractmethod
+    async def read(self) -> str:
+        """Serial number of the unit in the fixture."""

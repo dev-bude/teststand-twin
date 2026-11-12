@@ -106,7 +106,7 @@ class ScpiClient:
         self._reader, self._writer = await asyncio.open_connection(self.host, self.port)
         self._event(f"connected to {self.host}:{self.port}")
         if self.timestamps:
-            await self.write("SYST:TSTAMP ON")
+            await self.write("SYST:TSTAMP ON", idempotent=True)
 
     async def close(self) -> None:
         if self._writer is not None:
@@ -125,22 +125,43 @@ class ScpiClient:
 
     # ---- public API ---------------------------------------------------------------------------
 
-    async def write(self, command: str, timeout: float | None = None) -> None:
-        """Send a setting/motion command and expect ``OK``. Never retried blindly."""
+    async def write(
+        self, command: str, timeout: float | None = None, *, idempotent: bool = False
+    ) -> None:
+        """Send a setting/motion command and expect ``OK``.
+
+        ``idempotent=True`` marks an absolute setting (``VOLT 24``, ``OUTP ON``) that leaves the
+        same state however often it is executed; it is resent after a resync like a query.
+        Anything else (motion, handling) is never resent: the caller gets ``CommError`` with
+        ``maybe_executed=True`` and must check the device state.
+        """
         async with self._lock:
-            try:
-                reply = await self._transact(command, timeout)
-                text = reply.text
-                if text == "OK":
-                    return
-                self._raise_if_error(text, command)
-                raise MalformedReply(f"expected OK, got {text!r}")
-            except (TimeoutError, MalformedReply) as e:
-                self._event(
-                    f"{type(e).__name__}: {e}; not retried, resync", level="error", cmd=command
-                )
-                await self._resync()
-                raise CommError(str(e) or "timeout", command, maybe_executed=True) from e
+            attempts = self.retries + 1 if idempotent else 1
+            for attempt in range(1, attempts + 1):
+                try:
+                    reply = await self._transact(command, timeout)
+                    text = reply.text
+                    if text == "OK":
+                        return
+                    self._raise_if_error(text, command)
+                    raise MalformedReply(f"expected OK, got {text!r}")
+                except (TimeoutError, MalformedReply) as e:
+                    last = attempt == attempts
+                    what = (
+                        "not idempotent, not resent"
+                        if not idempotent
+                        else (
+                            "giving up" if last else f"idempotent, resend {attempt}/{self.retries}"
+                        )
+                    )
+                    self._event(
+                        f"{type(e).__name__}: {e or 'timeout'}; {what}",
+                        level="error" if last else "warn",
+                        cmd=command,
+                    )
+                    await self._resync()
+                    if last:
+                        raise CommError(str(e) or "timeout", command, maybe_executed=True) from e
 
     async def send(self, command: str) -> None:
         """Send a line that produces no reply (dialects with silent setters)."""
@@ -266,7 +287,8 @@ class ScpiClient:
 
     @staticmethod
     def _raise_if_error(text: str, command: str) -> None:
-        if not text.startswith("ERR"):
+        # "ERR <code> ..." only: a value such as the robot state "ERROR" is not an error reply.
+        if not text.startswith("ERR "):
             return
         parts = text.split(" ", 2)
         try:

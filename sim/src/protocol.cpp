@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <sstream>
 
+#include <nlohmann/json.hpp>
+
 #include "teststand/version.hpp"
 
 namespace teststand {
@@ -166,7 +168,7 @@ const std::map<std::string, Session::Handler>& Session::table() {
     };
   };
   T["*IDN?"] = idn("CELL");
-  for (const char* dev : {"PSU1", "DMM1", "DUT", "REF1", "LOAD1"}) {
+  for (const char* dev : {"PSU1", "DMM1", "DUT", "REF1", "LOAD1", "ROBOT1", "FIXTURE1", "SCAN1"}) {
     T[std::string(dev) + ":*IDN?"] = idn(dev);
   }
   T["*RST"] = [&c](const Cmd& cmd) {
@@ -185,6 +187,12 @@ const std::map<std::string, Session::Handler>& Session::table() {
     wait_ = Wait::Opc;
     wait_until_ = c.time() + timeout;
     return std::string(kWait);
+  };
+  T["*CLS"] = [&c](const Cmd& cmd) {
+    want_args(cmd.args, 0, 0);
+    while (c.pop_error()) {
+    }
+    return std::string("OK");
   };
   T["SYST:ERR?"] = [&c](const Cmd& cmd) {
     want_args(cmd.args, 0, 0);
@@ -309,6 +317,9 @@ const std::map<std::string, Session::Handler>& Session::table() {
       if (c.psu_voltage() < Cell::kUndervoltage) {
         throw ProtocolError{err::kInterlock, "DUT supply off"};
       }
+      if (!c.dut_mounted()) {
+        throw ProtocolError{err::kInterlock, "no unit clamped in fixture"};
+      }
       a.enable(true);
     } else {
       a.enable(false);
@@ -352,6 +363,125 @@ const std::map<std::string, Session::Handler>& Session::table() {
   };
   T["REF1:POS?"] = [&c](const Cmd&) { return format_double(c.axis().reference() * 1e3, 5); };
   T["LOAD1:FORCE?"] = [&c](const Cmd&) { return format_double(c.load_cell(), 3); };
+
+  // ---- handling: tray, robot, fixture, scanner, bins ----
+  auto check = [](const Error& e) {
+    if (e) throw ProtocolError{e->first, e->second};
+    return std::string("OK");
+  };
+  T["SIM:BENCH"] = [&c](const Cmd& cmd) {
+    want_args(cmd.args, 1, 1);
+    c.set_bench(on_off(cmd.args[0]));
+    return std::string("OK");
+  };
+  T["SIM:BENCH?"] = [&c](const Cmd&) { return std::string(c.bench() ? "ON" : "OFF"); };
+  T["TRAY:LOAD"] = [&c, check](const Cmd& cmd) {
+    if (cmd.args.size() < 2) throw ProtocolError{err::kSyntax, "wrong number of parameters"};
+    const double slot = number(cmd.args[0]);
+    const std::string& serial = cmd.args[1];
+    const bool valid = !serial.empty() && serial.size() <= 32 &&
+                       std::all_of(serial.begin(), serial.end(), [](unsigned char ch) {
+                         return std::isalnum(ch) || ch == '-' || ch == '_';
+                       });
+    if (!valid) throw ProtocolError{err::kSyntax, "invalid serial"};
+    Unit unit{serial, {}};
+    if (cmd.args.size() > 2) {
+      std::string json;
+      for (std::size_t k = 2; k < cmd.args.size(); ++k) json += cmd.args[k] + " ";
+      const auto j = nlohmann::json::parse(json, nullptr, false);
+      if (!j.is_object()) throw ProtocolError{err::kSyntax, "unit params must be a JSON object"};
+      for (const auto& [key, value] : j.items()) {
+        if (!value.is_number()) throw ProtocolError{err::kSyntax, "unit param " + key + " not a number"};
+        unit.params[key] = value.get<double>();
+      }
+    }
+    if (slot != std::floor(slot)) throw ProtocolError{err::kRange, "slot out of range"};
+    return check(c.tray_load(static_cast<int>(slot), std::move(unit)));
+  };
+  T["TRAY:CLEAR"] = [&c](const Cmd& cmd) {
+    want_args(cmd.args, 0, 0);
+    c.tray_clear();
+    return std::string("OK");
+  };
+  T["TRAY:STATE?"] = [&c](const Cmd&) {
+    std::string out;
+    for (const auto& slot : c.tray()) out += (out.empty() ? "" : ",") + (slot ? slot->serial : "EMPTY");
+    return out;
+  };
+  T["ROBOT1:HOME"] = [&c, check](const Cmd& cmd) {
+    want_args(cmd.args, 0, 0);
+    return check(c.robot_home());
+  };
+  T["ROBOT1:PICK"] = [&c, check](const Cmd& cmd) {
+    want_args(cmd.args, 1, 1);
+    return check(c.robot_pick(upper(cmd.args[0])));
+  };
+  T["ROBOT1:PLACE"] = [&c, check](const Cmd& cmd) {
+    want_args(cmd.args, 1, 1);
+    return check(c.robot_place(upper(cmd.args[0])));
+  };
+  T["ROBOT1:ABORT"] = [&c](const Cmd& cmd) {
+    want_args(cmd.args, 0, 0);
+    c.robot_abort();
+    return std::string("OK");
+  };
+  T["ROBOT1:RESET"] = [&c](const Cmd& cmd) {
+    want_args(cmd.args, 0, 0);
+    c.robot_reset();
+    return std::string("OK");
+  };
+  T["ROBOT1:STATE?"] = [&c](const Cmd&) {
+    switch (c.robot().state()) {
+      case Robot::State::Idle:
+        return std::string("IDLE");
+      case Robot::State::Moving:
+        return std::string("MOVING");
+      case Robot::State::Error:
+        return std::string("ERROR");
+    }
+    return std::string("ERROR");
+  };
+  T["ROBOT1:POS?"] = [&c](const Cmd&) {
+    const Point p = c.robot().position();
+    return format_double(p.x * 1e3, 1) + "," + format_double(p.y * 1e3, 1) + "," +
+           (c.robot().z() == Robot::Z::Up ? "UP" : "DOWN");
+  };
+  T["ROBOT1:HOLD?"] = [&c](const Cmd&) {
+    return c.held() ? c.held()->serial : std::string("NONE");
+  };
+  T["FIXTURE1:CLAMP"] = [&c, check](const Cmd& cmd) {
+    want_args(cmd.args, 0, 0);
+    return check(c.fixture_clamp());
+  };
+  T["FIXTURE1:UNCLAMP"] = [&c, check](const Cmd& cmd) {
+    want_args(cmd.args, 0, 0);
+    return check(c.fixture_unclamp());
+  };
+  T["FIXTURE1:RESET"] = [&c](const Cmd& cmd) {
+    want_args(cmd.args, 0, 0);
+    c.fixture_reset();
+    return std::string("OK");
+  };
+  T["FIXTURE1:STATE?"] = [&c](const Cmd&) {
+    switch (c.fixture_state()) {
+      case FixtureState::Open:
+        return std::string("OPEN");
+      case FixtureState::Clamped:
+        return std::string("CLAMPED");
+      case FixtureState::Fault:
+        return std::string("FAULT");
+      default:
+        return std::string("MOVING");
+    }
+  };
+  T["SCAN1:READ?"] = [&c](const Cmd&) {
+    auto [serial, e] = c.scan();
+    if (e) throw ProtocolError{e->first, e->second};
+    return serial;
+  };
+  T["BIN:COUNT?"] = [&c](const Cmd&) {
+    return std::to_string(c.bin(true).size()) + "," + std::to_string(c.bin(false).size());
+  };
 
   // ---- fault injection ----
   T["FAULT:SET"] = [&c](const Cmd& cmd) {

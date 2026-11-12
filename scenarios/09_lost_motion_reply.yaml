@@ -1,0 +1,15 @@
+name: lost_motion_reply
+title: Lost reply to a motion command — never resent blindly
+narration:
+  - The reply to the first "DUT:AXIS:MOVE:ABS" of position_accuracy is lost.
+  - Did the axis start moving? The client cannot know, so it does not send the move again.
+  - It resynchronises and reports "maybe executed"; the step errors and the cell goes to a safe state.
+  - Resending motion after a lost reply is how a real machine crashes into something.
+seed: 9
+unit: {serial: SN000425, slot: 1}
+faults:
+  - {at: "step:position_accuracy", set: COMM_TIMEOUT}
+expect:
+  verdict: ERROR
+  reason_contains: MOVE:ABS
+  log_contains: not idempotent, not resent

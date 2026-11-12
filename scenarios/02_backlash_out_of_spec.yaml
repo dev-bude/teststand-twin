@@ -1,0 +1,13 @@
+name: backlash_out_of_spec
+title: Worn part — backlash out of spec
+narration:
+  - This unit has 18 µm of play in its drive train (nominal 5 µm). Nothing is injected; it is a part parameter.
+  - Encoder and interferometer disagree depending on the approach direction.
+  - position_accuracy fails on the bidirectional error; the other steps still run (on_fail continue).
+  - The unit ends in the FAIL bin.
+seed: 2
+unit: {serial: SN000418, slot: 2, params: {backlash_m: 18.0e-6}}
+expect:
+  verdict: FAIL
+  reason_contains: bidirectional_um
+  bins: [0, 1]

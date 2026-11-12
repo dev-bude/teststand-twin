@@ -1,0 +1,15 @@
+name: comm_garbage_resync
+title: Corrupted and lost replies — resync and resend
+narration:
+  - During identify a reply arrives corrupted; at power-on the reply to "PSU1:VOLT 24" is lost.
+  - The client detects both and resynchronises the connection (discard stale lines until *IDN? answers).
+  - The query is asked again; "VOLT 24" is resent because it is idempotent (an absolute setpoint).
+  - The unit passes, and every incident is visible in the protocol log.
+seed: 4
+unit: {serial: SN000420, slot: 4}
+faults:
+  - {at: "step:identify", set: COMM_GARBAGE}
+  - {at: "step:power_on", set: COMM_TIMEOUT}
+expect:
+  verdict: PASS
+  log_contains: idempotent, resend

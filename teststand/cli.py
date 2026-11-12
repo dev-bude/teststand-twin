@@ -1,24 +1,29 @@
 """Command-line entry point: ``python -m teststand``.
 
-``run`` tests one unit and prints the verdict; by default it starts its own simulator in
-LOCKSTEP mode, so a full run takes well under a second of wall time.
+``run`` tests one unit and prints the verdict; ``scenario`` plays the demo scenarios. By default
+both start their own simulator in LOCKSTEP mode, so a run takes about a second of wall time.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
+import json
 import logging
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 from teststand import __version__
+from teststand.core.handling import CellHandling
 from teststand.core.limits import Verdict
 from teststand.core.sequence import load_sequence
 from teststand.core.sequencer import Sequencer, UnitResult
 from teststand.hal.sim_process import REPO_ROOT, SimProcess
-from teststand.hal.station import connect_station
+from teststand.hal.station import Station, connect_station
 from teststand.report.html import render_unit_report
+from teststand.scenarios import load_scenario, run_scenario, scenario_files
 from teststand.storage.db import Database
 
 DEFAULT_SEQUENCE = REPO_ROOT / "sequences" / "linear_axis.yaml"
@@ -29,29 +34,49 @@ def _parse_fault(text: str) -> tuple[str, float | None]:
     return name.upper(), float(value) if value else None
 
 
-async def _run(args: argparse.Namespace) -> int:
-    sequence = load_sequence(args.sequence)
-    db = Database(args.db)
+@contextlib.asynccontextmanager
+async def _station(sim: str | None, seed: int) -> AsyncIterator[Station]:
+    """Connect to ``host:port`` or start a private LOCKSTEP simulator."""
     proc: SimProcess | None = None
-    if args.sim is None:
-        proc = SimProcess(mode="lockstep", seed=args.seed).start()
+    if sim is None:
+        proc = SimProcess(mode="lockstep", seed=seed).start()
         host, port = proc.host, proc.control_port
     else:
-        host, _, p = args.sim.partition(":")
+        host, _, p = sim.partition(":")
         port = int(p or 5025)
     station = await connect_station(host, port)
-    seq = Sequencer(station, sequence, db=db)
     try:
-        if args.sim is None:
-            await station.sim.seed(args.seed)
-        for f in args.fault:
-            await station.sim.set_fault(*_parse_fault(f))
-        result = await seq.run_unit(args.serial, seed=args.seed)
+        yield station
     finally:
-        seq.close()
         await station.close()
         if proc is not None:
             proc.stop()
+
+
+async def _run(args: argparse.Namespace) -> int:
+    sequence = load_sequence(args.sequence)
+    db = Database(args.db)
+    async with _station(args.sim, args.seed) as station:
+        seq = Sequencer(station, sequence, db=db)
+        try:
+            await station.sim.seed(args.seed)
+            params = json.loads(args.params) if args.params else None
+            handling = CellHandling(station, slot=args.slot) if args.cell else None
+            if handling is not None:
+                await station.sim.bench(False)
+                await station.sim.load_tray(args.slot, args.serial, params)
+            for f in args.fault:
+                await station.sim.set_fault(*_parse_fault(f))
+            result = await seq.run_unit(
+                args.serial,
+                seed=args.seed,
+                unit_params=params,
+                load=handling.load if handling else None,
+                scan=handling.scan if handling else None,
+                unload=handling.unload if handling else None,
+            )
+        finally:
+            seq.close()
 
     _print_result(result)
     if args.report and result.unit_id is not None:
@@ -59,6 +84,40 @@ async def _run(args: argparse.Namespace) -> int:
         print(f"report: {args.report}")
     db.close()
     return 0 if result.verdict is Verdict.PASS else 1
+
+
+async def _scenario(args: argparse.Namespace) -> int:
+    files = scenario_files()
+    if args.list or not args.name:
+        for f in files:
+            sc = load_scenario(f)
+            print(f"  {sc.name:24s} {sc.title}")
+        return 0
+    chosen = (
+        files if args.name == "all" else [f for f in files if load_scenario(f).name == args.name]
+    )
+    if not chosen:
+        print(f"unknown scenario {args.name!r}", file=sys.stderr)
+        return 2
+    sequence = load_sequence(args.sequence)
+    db = Database(args.db)
+    failed = 0
+    async with _station(args.sim, 1) as station:
+        for f in chosen:
+            sc = load_scenario(f)
+            print(f"== {sc.title}")
+            for line in sc.narration:
+                print(f"   {line}")
+            res = await run_scenario(sc, station, sequence, db=db)
+            for r in res.results:
+                print(
+                    f"   unit {r.unit_id} {r.serial}: {r.verdict.value}"
+                    + (f" ({r.fail_reason})" if r.fail_reason else "")
+                )
+            print(f"   {'OK' if res.passed else 'UNEXPECTED: ' + '; '.join(res.failures)}")
+            failed += not res.passed
+    db.close()
+    return 1 if failed else 0
 
 
 def _print_result(r: UnitResult) -> None:
@@ -84,12 +143,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command")
 
-    run = sub.add_parser("run", help="test one unit")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--sequence", type=Path, default=DEFAULT_SEQUENCE)
+    common.add_argument("--db", default="teststand.db")
+    common.add_argument("--sim", help="host:port of a running simulator (default: start one)")
+
+    run = sub.add_parser("run", parents=[common], help="test one unit")
     run.add_argument("--serial", default="SN000001")
-    run.add_argument("--sequence", type=Path, default=DEFAULT_SEQUENCE)
-    run.add_argument("--db", default="teststand.db")
     run.add_argument("--seed", type=int, default=1)
-    run.add_argument("--sim", help="host:port of a running simulator (default: start one)")
+    run.add_argument(
+        "--cell",
+        action="store_true",
+        help="full cell cycle: tray -> robot -> fixture -> scanner -> bin",
+    )
+    run.add_argument("--slot", type=int, default=1, help="tray slot for --cell")
+    run.add_argument("--params", help="part parameters as JSON, e.g. '{\"backlash_m\": 1.5e-5}'")
     run.add_argument(
         "--fault",
         action="append",
@@ -99,12 +167,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     run.add_argument("--report", help="write an HTML unit report to this file")
 
+    scen = sub.add_parser("scenario", parents=[common], help="play demo scenarios")
+    scen.add_argument("name", nargs="?", help="scenario name or 'all'")
+    scen.add_argument("--list", action="store_true")
+
     args = parser.parse_args(argv)
+    # Windows consoles default to a legacy code page; narration and units use UTF-8.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.WARNING,
         format="%(levelname)s %(name)s: %(message)s",
     )
     if args.command == "run":
+        if args.params and not args.cell:
+            parser.error("--params needs --cell (part parameters travel with the unit)")
         return asyncio.run(_run(args))
+    if args.command == "scenario":
+        return asyncio.run(_scenario(args))
     parser.print_help(sys.stderr)
     return 2

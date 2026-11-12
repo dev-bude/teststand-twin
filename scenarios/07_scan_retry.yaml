@@ -1,0 +1,12 @@
+name: scan_retry
+title: Unreadable label — scanner retries
+narration:
+  - The first two scans fail (reflective label).
+  - The handling flow retries the scanner and gets the serial on the third read; the unit passes.
+seed: 7
+unit: {serial: SN000423, slot: 7}
+faults:
+  - {at: start, set: SCAN_FAIL, value: 2}
+expect:
+  verdict: PASS
+  log_contains: SN000423

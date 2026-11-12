@@ -1,0 +1,12 @@
+name: clamp_fault
+title: Clamp fault
+narration:
+  - The fixture fails to close on the unit (ERR 18).
+  - Testing an unclamped unit is not allowed; the run stops before any power is applied.
+seed: 6
+unit: {serial: SN000422, slot: 6}
+faults:
+  - {at: start, set: CLAMP_FAIL}
+expect:
+  verdict: ERROR
+  reason_contains: ERR 18

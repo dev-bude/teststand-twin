@@ -152,6 +152,59 @@ leaves a recorded error and a disabled axis.
 Instrument noise uses its own PRNG stream, so adding or removing a query never changes the axis
 trajectory.
 
+## Handling
+
+### Cell layout (top view, m, robot base at the origin)
+
+| Station | x | y |
+|---|---|---|
+| `SLOT1` … `SLOT8` (tray) | −0.20 … +0.15 (0.05 pitch) | 0.30 |
+| `FIXTURE` | 0.40 | 0.10 |
+| `BIN_PASS` | 0.25 | −0.30 |
+| `BIN_FAIL` | −0.10 | −0.35 |
+| `HOME` | 0.30 | 0.20 |
+
+### Robot
+
+Planar 2-link arm, `L1 = 0.30 m`, `L2 = 0.25 m`, reach 0.05 … 0.55 m.
+
+Inverse kinematics, elbow-up (negative elbow angle):
+
+```
+c2 = (x² + y² − L1² − L2²) / (2·L1·L2)        unreachable if |c2| > 1
+q2 = −acos(c2)                                 limited to |q2| ≤ 2.8 rad
+q1 = atan2(y, x) − atan2(L2·sin q2, L1 + L2·cos q2)
+```
+
+Each joint follows its own trapezoidal profile (1.5 rad/s, 5 rad/s²); a move ends when both
+finish. Z-lift is a timed UP/DOWN transition (0.3 s), the gripper closes/opens in 0.2 s.
+
+`PICK <src>` = move · down · close · up; `PLACE <dst>` = move · down · open · up. The unit changes
+owner (tray slot → gripper → fixture → bin) when the gripper action completes, so an abort or a
+collision before that point leaves it where it was. `ROBOT_COLLISION` stops the next move half
+way, the robot goes to `ERROR` (code 17) and refuses motion until `ROBOT1:RESET`.
+
+### Fixture, scanner, units
+
+- Fixture: `OPEN` → `MOVING` (0.2 s) → `CLAMPED`; `CLAMP_FAIL` ends in `FAULT` (code 18) until
+  `FIXTURE1:RESET`.
+- Scanner: returns the serial of the unit in the fixture; `SCAN_FAIL n` fails the next n reads.
+- A unit carries part parameters (axis config keys, e.g. `backlash_m`, `coulomb_N`). When it is
+  placed in the fixture the DUT model is rebuilt from config + unit parameters, seeded from the
+  cell seed and the serial (FNV-1a) — the same unit always behaves the same.
+- **Bench mode** (`SIM:BENCH ON`, default): a unit is already clamped in the fixture, so the DUT
+  can be tested without handling.
+
+### Interlocks (code 19)
+
+| Action | Refused while |
+|---|---|
+| `DUT:AXIS:ENABLE ON` | no unit clamped in the fixture, or supply < 18 V |
+| `FIXTURE1:UNCLAMP` | DUT drive enabled |
+| `FIXTURE1:CLAMP` | robot down in the fixture |
+| `ROBOT1:PLACE/PICK FIXTURE` | fixture not open (or occupied / empty) |
+| `ROBOT1:PICK` | gripper already holding a unit |
+
 ## Parameters
 
 | Key | Default | Unit | Meaning |

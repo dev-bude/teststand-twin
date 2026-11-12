@@ -113,6 +113,7 @@ class Sequencer:
         load: HandlingHook | None = None,
         scan: HandlingHook | None = None,
         unload: Callable[[Verdict], Awaitable[None]] | None = None,
+        before_step: Callable[[str], Awaitable[None]] | None = None,
     ) -> UnitResult:
         self._abort_requested = False
         self._task = asyncio.current_task()
@@ -143,7 +144,9 @@ class Sequencer:
                 if scan is not None:
                     serial = await scan() or serial
                 self._set_state(State.TESTING, unit_id)
-                verdict, fail_reason = await self._run_steps(unit_id, serial, results, notes)
+                verdict, fail_reason = await self._run_steps(
+                    unit_id, serial, results, notes, before_step
+                )
                 if verdict is not Verdict.ERROR:
                     self._set_state(State.UNLOADING, unit_id)
                     if unload is not None:
@@ -193,9 +196,12 @@ class Sequencer:
         serial: str,
         results: list[StepResult],
         notes: dict[str, Any],
+        before_step: Callable[[str], Awaitable[None]] | None,
     ) -> tuple[Verdict, str | None]:
         verdict, fail_reason = Verdict.PASS, None
         for spec in self.sequence.steps:
+            if before_step is not None:
+                await before_step(spec.id)
             res = await self._run_step(spec, unit_id, serial, notes)
             results.append(res)
             self._record_step(unit_id, res)

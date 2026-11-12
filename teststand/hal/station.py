@@ -12,20 +12,26 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from teststand.hal.interfaces import (
+    Fixture,
     LinearAxis,
     LoadCell,
     Multimeter,
     PowerSupply,
     ReferenceSensor,
+    Robot,
+    Scanner,
 )
 from teststand.hal.scpi_client import ScpiClient
 from teststand.hal.sim_driver import (
     SimControl,
+    SimFixture,
     SimLinearAxis,
     SimLoadCell,
     SimMultimeter,
     SimPowerSupply,
     SimReferenceSensor,
+    SimRobot,
+    SimScanner,
 )
 from teststand.hal.tap import Tap
 from teststand.hal.vendor_psu import VendorPowerSupply
@@ -41,17 +47,20 @@ class Station:
     axis: LinearAxis
     ref: ReferenceSensor
     load: LoadCell
+    robot: Robot
+    fixture: Fixture
+    scanner: Scanner
     sim: SimControl
     safety: ScpiClient
     clients: list[ScpiClient] = field(default_factory=list)
 
     async def emergency_stop(self) -> list[str]:
-        """Disable the drive and switch the supply off over the safety connection.
+        """Stop the robot, disable the drive, switch the supply off (safety connection).
 
         Each action is attempted even if an earlier one fails; returns what failed.
         """
         failed: list[str] = []
-        for command in ("DUT:AXIS:ENABLE OFF", "PSU1:OUTP OFF"):
+        for command in ("ROBOT1:ABORT", "DUT:AXIS:ENABLE OFF", "PSU1:OUTP OFF"):
             try:
                 await self.safety.write(command)
             except Exception as e:
@@ -70,6 +79,9 @@ class Station:
             "AXIS": await self.axis.idn(),
             "REF": await self.ref.idn(),
             "LOAD": await self.load.idn(),
+            "ROBOT": await self.robot.idn(),
+            "FIXTURE": await self.fixture.idn(),
+            "SCANNER": await self.scanner.idn(),
         }
 
     async def close(self) -> None:
@@ -124,6 +136,9 @@ async def connect_station(
         axis=SimLinearAxis(ctrl),
         ref=SimReferenceSensor(ctrl),
         load=SimLoadCell(ctrl),
+        robot=SimRobot(ctrl),
+        fixture=SimFixture(ctrl),
+        scanner=SimScanner(ctrl),
         sim=SimControl(ctrl),
         safety=safety,
         clients=clients,

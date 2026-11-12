@@ -1,0 +1,112 @@
+# Handling: tray, robot, fixture, scanner, bins; interlocks and handling faults.
+-> SIM:BENCH?
+<- ON
+-> SCAN1:READ?
+<- SN000000
+-> SIM:BENCH OFF
+<- OK
+-> FIXTURE1:STATE?
+<- OPEN
+-> SCAN1:READ?
+<- ERR 12 no unit in fixture
+-> PSU1:VOLT 24
+<- OK
+-> PSU1:OUTP ON
+<- OK
+-> DUT:AXIS:ENABLE ON
+<- ERR 19 no unit clamped in fixture
+-> TRAY:LOAD 1 SN000417 {"backlash_m": 7e-6, "coulomb_N": 3.3}
+<- OK
+-> TRAY:LOAD 1 SN000418
+<- ERR 10 slot occupied
+-> TRAY:LOAD 2 SN000419 {"nope": 1}
+<- ERR 3 unknown unit parameter nope
+-> TRAY:LOAD 9 SN000420
+<- ERR 3 slot out of range
+-> TRAY:STATE?
+<- SN000417,EMPTY,EMPTY,EMPTY,EMPTY,EMPTY,EMPTY,EMPTY
+-> ROBOT1:PLACE FIXTURE
+<- ERR 12 gripper empty
+-> ROBOT1:PICK 2
+<- ERR 12 slot 2 empty
+-> ROBOT1:PICK 1
+<- OK
+-> ROBOT1:STATE?
+<- MOVING
+-> ROBOT1:PICK 1
+<- ERR 10 robot busy
+-> *OPC?
+<- 1
+-> ROBOT1:HOLD?
+<- SN000417
+-> ROBOT1:PLACE FIXTURE
+<- OK
+-> *OPC?
+<- 1
+-> ROBOT1:POS?
+<- 400.0,100.0,UP
+-> FIXTURE1:CLAMP
+<- OK
+-> *OPC?
+<- 1
+-> FIXTURE1:STATE?
+<- CLAMPED
+-> SCAN1:READ?
+<- SN000417
+-> DUT:AXIS:ENABLE ON
+<- OK
+-> FIXTURE1:UNCLAMP
+<- ERR 19 DUT drive enabled
+-> DUT:AXIS:ENABLE OFF
+<- OK
+-> FIXTURE1:UNCLAMP
+<- OK
+-> *OPC?
+<- 1
+-> ROBOT1:PICK FIXTURE
+<- OK
+-> *OPC?
+<- 1
+-> ROBOT1:PLACE BIN_FAIL
+<- OK
+-> *OPC?
+<- 1
+-> BIN:COUNT?
+<- 0,1
+# Handling faults
+-> *CLS
+<- OK
+-> TRAY:LOAD 4 SN000500
+<- OK
+-> FAULT:SET ROBOT_COLLISION
+<- OK
+-> ROBOT1:PICK 4
+<- OK
+-> *OPC?
+<- 1
+-> ROBOT1:STATE?
+<- ERROR
+-> SYST:ERR?
+<- 17,"robot collision"
+-> ROBOT1:PICK 4
+<- ERR 17 robot in ERROR, send ROBOT1:RESET
+-> SYST:ERR?
+<- 17,"robot in ERROR, send ROBOT1:RESET"
+-> ROBOT1:RESET
+<- OK
+-> FAULT:SET CLAMP_FAIL
+<- OK
+-> FIXTURE1:CLAMP
+<- OK
+-> *OPC?
+<- 1
+-> FIXTURE1:STATE?
+<- FAULT
+-> SYST:ERR?
+<- 18,"clamp fault"
+-> FIXTURE1:RESET
+<- OK
+-> FIXTURE1:STATE?
+<- OPEN
+-> FAULT:LIST?
+<- NONE

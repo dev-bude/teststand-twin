@@ -1,0 +1,13 @@
+name: psu_dropout
+title: Supply dropout during positioning
+narration:
+  - While position_accuracy runs, the supply collapses for 200 ms.
+  - The DUT drive sees undervoltage and disables itself (ERR 22 in the error queue).
+  - The next motion command is refused; the step errors and the cell goes to a safe state.
+seed: 8
+unit: {serial: SN000424, slot: 8}
+faults:
+  - {at: "step:position_accuracy", set: PSU_DROPOUT}
+expect:
+  verdict: ERROR
+  reason_contains: position_accuracy

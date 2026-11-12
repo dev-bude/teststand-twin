@@ -1,0 +1,11 @@
+name: golden_unit
+title: Golden unit — full cell cycle
+narration:
+  - The robot picks a nominal unit from tray slot 1 and places it in the fixture.
+  - The fixture clamps, the scanner reads the serial number, the test sequence runs.
+  - Every measurement is inside its limits; the robot puts the unit into the PASS bin.
+seed: 1
+unit: {serial: SN000417, slot: 1}
+expect:
+  verdict: PASS
+  bins: [1, 0]
