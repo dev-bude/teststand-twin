@@ -62,6 +62,9 @@ class Robot {
   Point position() const { return fk(q_); }
   Z z() const { return z_; }
   bool gripper_closed() const { return closed_; }
+  // Continuous positions for visualisation: Z lift 1 = up, 0 = down; gripper 1 = closed.
+  double z_level() const;
+  double grip_level() const;
 
   std::function<void(int, const std::string&)> on_error;
 

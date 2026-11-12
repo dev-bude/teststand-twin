@@ -155,12 +155,12 @@ export class Plots {
       const plugin = this.plugin(spec, k === 0, C);
       const axisX = {
         stroke: C.muted, grid: { stroke: C.line, width: 1 }, ticks: { stroke: C.line },
-        size: last ? 34 : 4, values: last ? undefined : (u, splits) => splits.map(() => ""),
+        size: last ? 34 : 4, values: last ? numbers : (u, splits) => splits.map(() => ""),
         label: last ? "simulation time [s]" : undefined, labelSize: 14, labelFont: "11px system-ui",
         font: "11px system-ui",
       };
       const axisY = {
-        stroke: C.muted, grid: { stroke: C.line, width: 1 }, ticks: { stroke: C.line }, size: 52,
+        stroke: C.muted, grid: { stroke: C.line, width: 1 }, ticks: { stroke: C.line }, size: 52, values: numbers,
         label: spec.unit, labelSize: 14, labelFont: "11px system-ui", font: "11px system-ui",
       };
       const chart = new uPlot({
@@ -310,6 +310,12 @@ export class Plots {
     this.strips.forEach(({ chart }, k) => chart.setData([this.t, ...this.data[k]]));
     for (const s of this.strips) if (s.chart.cursor.idx == null || s.chart.cursor.left < 0) this.updateHead(s, null);
   }
+}
+
+// Tick labels with a decimal point and no thousands separator, independent of the browser
+// locale (a German browser would show 1490 s as "1.490" and 0.5 as "0,5").
+function numbers(u, splits) {
+  return splits.map((v) => (v == null ? "" : String(Number(v.toPrecision(6)))));
 }
 
 function fmt(v) {

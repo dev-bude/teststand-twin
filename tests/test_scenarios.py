@@ -65,6 +65,8 @@ async def test_cell_flow_moves_unit_and_records_serial_from_scanner(station: Sta
     assert r.serial == "SN777"  # from the scanner, not the caller
     assert await station.sim.bins() == (1, 0)
     assert await station.sim.tray() == [None] * 8
+    # The robot parks at HOME after the unit, not over the bin it dropped it in.
+    assert await station.robot.c.query_text("ROBOT1:POS?") == "300.0,200.0,UP"  # type: ignore[attr-defined]
     tx = [row["text"] for row in db.protocol_log(r.unit_id or 0) if row["dir"] == "tx"]
     order = [
         next(i for i, t in enumerate(tx) if t.startswith(p))

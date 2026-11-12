@@ -3,6 +3,7 @@ import { Plots } from "./plots.js";
 import { Timeline } from "./timeline.js";
 import { CellView } from "./cell.js";
 import { AxisView } from "./axisview.js";
+import { Cell3D } from "./cell3d.js";
 import { initialTheme, setTheme } from "./theme.js";
 
 const $ = (id) => document.getElementById(id);
@@ -11,6 +12,28 @@ setTheme(initialTheme());
 const plots = new Plots($("plot-stack"));
 const cell = new CellView($("cell"), $("joints"));
 const axisView = new AxisView($("axisview"));
+let cell3d = null;
+try {
+  cell3d = new Cell3D($("cell3d"));
+} catch (e) {
+  console.warn("3D view unavailable, using 2D", e);
+}
+
+function setView(view) {
+  const is3d = view === "3d" && cell3d;
+  $("cell3d").hidden = !is3d;
+  $("cell").hidden = !!is3d;
+  if (cell3d) cell3d.active = !!is3d;
+  $("view-3d").classList.toggle("on", !!is3d);
+  $("view-2d").classList.toggle("on", !is3d);
+  $("view-3d").disabled = !cell3d;
+  $("cell-hint").textContent = is3d ? "drag to orbit · wheel to zoom · grid 50 mm" : "top view · grid 50 mm";
+  cell.dirty = true;
+  try { localStorage.setItem("view", is3d ? "3d" : "2d"); } catch { /* private mode */ }
+}
+$("view-3d").addEventListener("click", () => setView("3d"));
+$("view-2d").addEventListener("click", () => setView("2d"));
+setView((() => { try { return localStorage.getItem("view") || "3d"; } catch { return "3d"; } })());
 const timeline = new Timeline($("chips"), $("details"), {
   onFilterLog: (stepId) => {
     $("search").value = stepId;
@@ -52,6 +75,7 @@ const handlers = {
     $("simt").textContent = `t = ${ev.t.toFixed(3)} s`;
     if (!replay) {
       cell.update(ev);
+      cell3d?.update(ev);
       axisView.update(ev);
       plots.push(ev);
     }
@@ -124,7 +148,8 @@ function connect() {
 function frame() {
   log.render();
   plots.render();
-  cell.render();
+  if ($("cell").hidden) cell3d?.render();
+  else cell.render();
   axisView.render();
   requestAnimationFrame(frame);
 }
@@ -230,6 +255,7 @@ async function startReplay(id) {
   plots.setBands([...spans.values()].sort((a, b) => a.t0 - b.t0));
   if (frames.length) {
     cell.update(frames[frames.length - 1]);
+    cell3d?.update(frames[frames.length - 1]);
     axisView.update(frames[frames.length - 1]);
   }
   $("unit").textContent = detail.unit.serial;

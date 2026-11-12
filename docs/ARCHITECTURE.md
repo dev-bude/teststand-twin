@@ -121,8 +121,8 @@ verdict, every measurement as a limit bar, instrument IDs, protocol log excerpt.
 ## Cell flow and scenarios (`core/handling.py`, `scenarios.py`)
 
 `CellHandling` provides the sequencer hooks: `load` (pick from the tray, place in the fixture,
-clamp), `scan` (read the serial, with retries) and `unload` (unclamp, pick, place in the PASS or
-FAIL bin). After every motion it checks the device state, so a collision or a clamp fault becomes
+then the robot returns HOME while the fixture clamps), `scan` (read the serial, with retries) and `unload` (unclamp, pick, place in the PASS or
+FAIL bin, return HOME). After every motion it checks the device state, so a collision or a clamp fault becomes
 an ERROR with the device's code and takes the emergency path (robot abort, drive off, supply off).
 `recover()` resets robot and fixture and moves a stranded unit to the FAIL bin.
 
@@ -181,6 +181,7 @@ resolution is about 0.1 s of simulation time.
 | `plots.js` | five strips on one simulation-time axis (position, encoder − reference at standstill, current, force, temperature); unit on every axis; background bands = test steps; dashed lines = test limits (amber) and protection thresholds (red), off-scale ones as edge tags; header with live / cursor values, red when outside a limit |
 | `timeline.js` | handling stages and steps as chips; click opens step details: each measurement as a bar against its limits, duration, error, "show in log" |
 | `cell.js` | top view on a 50 mm grid: robot with real proportions (pedestal, link bodies, joint housings, parallel gripper, Z shadow), target ghost + path + tool trail, current operation as caption; teach-pendant joint panel (J1/J2 on bars between limits, Z, gripper, state) |
+| `cell3d.js` | 3D view (three.js, vendored with an import map): SCARA robot driven by joint angles, continuous Z lift and gripper closure; fixture jaws, DUT carriage, units in tray / gripper / fixture / bins; target ring, path and tool trail; orbit / zoom, reset view; falls back to the 2D view without WebGL |
 | `axisview.js` | DUT axis side view: rail 0…200 mm, carriage at REF1, setpoint marker, encoder − reference error and backlash band drawn ×1000 |
 | `theme.js` | theme tokens; default ISA-101 grey, dark variant |
 

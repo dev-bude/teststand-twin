@@ -83,6 +83,24 @@ void Robot::start_next() {
   }
 }
 
+double Robot::z_level() const {
+  const double up = z_ == Z::Up ? 1.0 : 0.0;
+  if (state_ != State::Moving || !current_) return up;
+  const double p = std::clamp(elapsed_ / duration_, 0.0, 1.0);
+  if (current_->kind == Action::Kind::ZDown) return 1.0 - p;
+  if (current_->kind == Action::Kind::ZUp) return p;
+  return up;
+}
+
+double Robot::grip_level() const {
+  const double closed = closed_ ? 1.0 : 0.0;
+  if (state_ != State::Moving || !current_) return closed;
+  const double p = std::clamp(elapsed_ / duration_, 0.0, 1.0);
+  if (current_->kind == Action::Kind::Close) return p;
+  if (current_->kind == Action::Kind::Open) return 1.0 - p;
+  return closed;
+}
+
 void Robot::step(double dt) {
   if (state_ != State::Moving || !current_) return;
   elapsed_ += dt;

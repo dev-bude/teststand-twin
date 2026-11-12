@@ -482,6 +482,8 @@ std::string Cell::telemetry_json() const {
         {"y", p.y},
         {"z", robot_.z() == Robot::Z::Up ? "UP" : "DOWN"},
         {"gripper", robot_.gripper_closed() ? "CLOSED" : "OPEN"},
+        {"zl", robot_.z_level()},
+        {"gl", robot_.grip_level()},
         {"holding", held_.has_value()},
         {"unit", serial_or_null(held_)},
         {"state", robot_name(robot_.state())},
@@ -489,7 +491,15 @@ std::string Cell::telemetry_json() const {
         {"target", robot_at_},
         {"tx", stations().at(robot_at_).x},
         {"ty", stations().at(robot_at_).y}}},
-      {"fixture", {{"state", fixture_name(fixture_state_)}, {"unit", serial_or_null(fixture_unit_)}}},
+      {"fixture",
+       {{"state", fixture_name(fixture_state_)},
+        {"unit", serial_or_null(fixture_unit_)},
+        // jaw closure 0 = open, 1 = clamped, interpolated while moving
+        {"jaw", fixture_state_ == FixtureState::Clamped    ? 1.0
+                : fixture_state_ == FixtureState::Clamping   ? 1.0 - fixture_timer_ / kClampTime
+                : fixture_state_ == FixtureState::Unclamping ? fixture_timer_ / kClampTime
+                : fixture_state_ == FixtureState::Fault      ? 0.5
+                                                             : 0.0}}},
       {"tray", tray},
       {"bins", {{"pass", bin_pass_.size()}, {"fail", bin_fail_.size()}}},
       {"bench", bench_},

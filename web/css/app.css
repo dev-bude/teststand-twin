@@ -96,6 +96,22 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); f
 .cell { grid-area: cell; display: flex; flex-direction: column; gap: 6px; }
 .cell canvas#cell { flex: 1; width: 100%; min-height: 0; background: var(--panel-2);
                     border: 1px solid var(--line); border-radius: 3px; }
+.cell3d { flex: 1; min-height: 0; position: relative; border: 1px solid var(--line); border-radius: 3px;
+          overflow: hidden; background: var(--panel-2); }
+.cell3d canvas { display: block; }
+.labels3d { position: absolute; inset: 0; pointer-events: none; }
+.labels3d span { position: absolute; left: 0; top: 0; font-size: 11px; color: var(--muted); font-weight: 600;
+                 background: var(--panel-2); padding: 0 4px; border-radius: 2px; opacity: .9; white-space: nowrap; }
+.labels3d span.alarm { color: var(--alarm); }
+.caption3d { position: absolute; left: 8px; top: 8px; padding: 3px 8px; font-size: 12px; font-weight: 600;
+             background: var(--panel); border: 1px solid var(--line); border-radius: 3px; }
+.caption3d.alarm { color: var(--alarm); border: 2px solid var(--alarm); }
+.reset3d { position: absolute; right: 8px; top: 8px; font-size: 11px; padding: 2px 8px; }
+.view-toggle { margin-left: auto; display: inline-flex; gap: 0; }
+.view-toggle button { padding: 1px 8px; font-size: 11px; border-radius: 0; }
+.view-toggle button:first-child { border-radius: 3px 0 0 3px; }
+.view-toggle button:last-child { border-radius: 0 3px 3px 0; margin-left: -1px; }
+.view-toggle button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 .cell-bottom { display: grid; grid-template-columns: 1fr 1.2fr; gap: 6px; }
 .narration { position: absolute; left: 14px; right: 14px; top: 30px; padding: 8px 10px;
              background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent);

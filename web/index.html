@@ -7,6 +7,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="vendor/uPlot.min.css">
 <link rel="stylesheet" href="css/app.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 </head>
 <body>
 <header class="bar">
@@ -24,8 +25,10 @@
 
 <main class="grid">
   <section class="panel cell" aria-label="Cell view">
-    <div class="panel-title">Cell <span class="hint muted">top view · 1 grid square = 50 mm</span></div>
-    <canvas id="cell"></canvas>
+    <div class="panel-title">Cell <span class="hint muted" id="cell-hint">drag to orbit · wheel to zoom · grid 50 mm</span>
+      <span class="view-toggle"><button id="view-3d" class="on">3D</button><button id="view-2d">2D</button></span></div>
+    <div id="cell3d" class="cell3d"></div>
+    <canvas id="cell" hidden></canvas>
     <div id="narration" class="narration hidden"></div>
     <div class="cell-bottom">
       <div class="joints" id="joints" aria-label="Robot joints"></div>
