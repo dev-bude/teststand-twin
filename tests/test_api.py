@@ -105,4 +105,17 @@ def test_scenario_endpoint(client: TestClient) -> None:
     assert client.post("/api/scenarios/clamp_fault").json() == {"started": "clamp_fault"}
     unit = wait_for_unit(client)
     assert unit["verdict"] == "ERROR"
+    # The clamp fault left the unit in the fixture: no new unit until the operator recovers.
+    deadline = time.monotonic() + 5
+    while True:
+        r = client.post("/api/run", json={})
+        if r.status_code == 409 or time.monotonic() > deadline:
+            break
+        time.sleep(0.05)
+    assert r.status_code == 409 and "press Recover" in r.json()["detail"]
+    assert client.get("/api/state").json()["not_ready"]
     assert client.post("/api/recover").json() == {"recovered": True}
+    deadline = time.monotonic() + 5
+    while client.get("/api/state").json()["not_ready"] and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert client.post("/api/run", json={}).status_code == 200

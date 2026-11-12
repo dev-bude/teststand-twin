@@ -29,6 +29,7 @@ const handlers = {
     $("speed").value = String(ev.speed);
     setState(ev.state);
     buildFaults(ev.faults_available, ev.faults);
+    handlers.ready({ problem: ev.not_ready });
     cell.setScenarios?.(ev.scenarios);
     refreshRuns();
   },
@@ -71,6 +72,10 @@ const handlers = {
   faults(ev) {
     faultsActive = new Set(ev.faults);
     for (const b of $("faults").children) b.classList.toggle("on", faultsActive.has(b.dataset.name));
+  },
+  ready(ev) {
+    $("recover").classList.toggle("attention", !!ev.problem);
+    $("recover").title = ev.problem ? `Cell not ready: ${ev.problem}` : "Reset robot/fixture, clear stranded unit";
   },
   speed(ev) {
     $("speed").value = String(ev.speed);
@@ -183,8 +188,10 @@ async function startReplay(id) {
   timeline.reset();
   const byStep = new Map();
   for (const s of detail.steps) {
-    const prev = byStep.get(s.step_id) ?? { step_id: s.step_id, verdict: s.verdict, measurements: [], error: s.error,
-                                            duration_ms: s.duration_ms };
+    // Rows are per measurement (INFO = no limit); the step passes unless a row failed or the
+    // step has a step-level row (no measurement name) such as ERROR or SKIPPED.
+    const prev = byStep.get(s.step_id) ?? { step_id: s.step_id, verdict: s.name ? "PASS" : s.verdict,
+                                            measurements: [], error: s.error, duration_ms: s.duration_ms };
     if (s.name) prev.measurements.push({ name: s.name, value: s.value, unit: s.unit, lo: s.lo, hi: s.hi, verdict: s.verdict });
     if (s.verdict === "FAIL" || s.verdict === "ERROR") prev.verdict = s.verdict;
     byStep.set(s.step_id, prev);

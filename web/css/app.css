@@ -24,7 +24,7 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-size: 13px; }
 .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .muted { color: var(--muted); }
-.hidden { display: none !important; }
+.hidden, [hidden] { display: none !important; }
 
 .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px;
        padding: 8px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
@@ -122,6 +122,8 @@ button:disabled { opacity: .45; cursor: default; }
 button.primary { background: var(--accent); color: #041222; border-color: var(--accent); font-weight: 600; }
 button.danger { border-color: var(--fail); color: var(--fail); }
 button.toggle.on { border-color: var(--accent); color: var(--accent); }
+button.attention { background: var(--evt); color: #1d1503; border-color: var(--evt); font-weight: 600;
+                   animation: pulse 1.2s infinite; }
 
 /* uPlot in the dark */
 .uplot { font-family: inherit; }

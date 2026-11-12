@@ -73,6 +73,7 @@ class Runtime:
     _recording: list[Frame] = field(default_factory=list)
     _last_recorded: float = -1.0
     _faults: list[str] = field(default_factory=list)
+    _last_frame: Frame = field(default_factory=dict)
 
     # ---- lifecycle ----------------------------------------------------------------------------
 
@@ -131,6 +132,7 @@ class Runtime:
             "speed": self.speed,
             "faults_available": FAULTS,
             "faults": self._faults,
+            "not_ready": self.not_ready(),
             "scenarios": [describe(load_scenario(f)) for f in scenario_files()],
         }
 
@@ -148,6 +150,9 @@ class Runtime:
         return f"SN{int(row[0]) + 1:06d}"
 
     def run_unit(self, serial: str | None, slot: int, params: dict[str, float]) -> str:
+        problem = self.not_ready()
+        if problem:
+            raise Busy(f"cell not ready: {problem} - press Recover")
         serial = serial or self.next_serial()
         self._start(self._run_unit(serial, slot, params))
         return serial
@@ -189,6 +194,25 @@ class Runtime:
             if self.cfg.mode == "realtime":
                 with contextlib.suppress(Exception):
                     await self.set_speed(self.speed)
+
+    def not_ready(self) -> str | None:
+        """Why the cell cannot start a unit (the operator must press Recover), or None.
+
+        Read from the latest telemetry frame: no commands, so no side effects on the cell
+        (a scanner read would, for example, consume a SCAN_FAIL attempt)."""
+        f = self._last_frame
+        if not f:
+            return None
+        if f.get("robot", {}).get("state") == "ERROR":
+            return "robot in ERROR"
+        if f.get("robot", {}).get("holding"):
+            return "a unit is still in the gripper"
+        fixture = f.get("fixture", {})
+        if fixture.get("state") == "FAULT":
+            return "fixture in FAULT"
+        if fixture.get("unit"):
+            return f"unit {fixture['unit']} still in the fixture"
+        return None
 
     def abort(self) -> None:
         if self._sequencer is not None:
@@ -238,6 +262,11 @@ class Runtime:
             await asyncio.sleep(0.5)
 
     def _on_frame(self, frame: Frame) -> None:
+        ready_before = self.not_ready()
+        self._last_frame = frame
+        ready_now = self.not_ready()
+        if ready_now != ready_before:
+            self.bus.publish({"type": "ready", "problem": ready_now})
         faults = frame.get("faults", [])
         if faults != self._faults:
             self._faults = list(faults)

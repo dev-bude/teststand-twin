@@ -8,19 +8,19 @@ const COLORS = {
 };
 
 const SPECS = [
-  { el: "plot-pos", title: "Position [mm]", series: [
+  { el: "plot-pos", title: "Position [mm]", minSpan: 2, series: [
     ["encoder", COLORS.a, (f) => f.axis.pos * 1e3],
     ["setpoint", COLORS.b, (f) => f.axis.set * 1e3],
   ] },
-  { el: "plot-cur", title: "Current [A]", series: [
+  { el: "plot-cur", title: "Current [A]", minSpan: 0.5, series: [
     ["motor", COLORS.a, (f) => f.axis.i],
     ["supply", COLORS.c, (f) => f.psu.i],
   ] },
-  { el: "plot-force", title: "Force [N] · velocity [mm/s ÷ 10]", series: [
+  { el: "plot-force", title: "Force [N] · velocity [mm/s ÷ 10]", minSpan: 5, series: [
     ["force", COLORS.a, (f) => f.axis.force],
     ["vel/10", COLORS.b, (f) => f.axis.vel * 100],
   ] },
-  { el: "plot-temp", title: "DUT temperature [°C]", series: [
+  { el: "plot-temp", title: "DUT temperature [°C]", minSpan: 5, series: [
     ["T", COLORS.d, (f) => f.axis.T],
   ] },
 ];
@@ -61,7 +61,12 @@ export class Plots {
     const opts = {
       title: spec.title,
       width: 300, height: 150,
-      scales: { x: { time: false } },
+      // A minimum span keeps an idle signal (encoder noise of 1 µm) from filling the chart.
+      scales: { x: { time: false }, y: { range: (u, min, max) => {
+        if (min == null || max == null) return [0, spec.minSpan];
+        const mid = (min + max) / 2, half = Math.max((max - min) * 0.55, spec.minSpan / 2);
+        return [mid - half, mid + half];
+      } } },
       axes: [{ ...axis, label: "" }, axis],
       series: [{ label: "t [s]", value: (u, v) => v == null ? "" : v.toFixed(2) },
                ...spec.series.map(([label, stroke]) => ({ label, stroke, width: 1.5,
