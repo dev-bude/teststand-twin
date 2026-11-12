@@ -2,6 +2,8 @@
   "_comment": "All values SI. Equations and meaning: docs/MODEL.md",
   "axis": {
     "stroke_m": 0.200,
+    "start_pos_m": 0.050,
+    "home_vel_m_per_s": 0.020,
     "mass_kg": 2.0,
     "viscous_Ns_per_m": 15.0,
     "coulomb_N": 3.0,

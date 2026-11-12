@@ -1,0 +1,27 @@
+# Identification, error queue, syntax and parameter errors.
+-> *IDN?
+<- TESTSTAND,SIM-CELL,SN0001,{VERSION}
+-> psu1:*idn?
+<- TESTSTAND,SIM-PSU1,SN0001,{VERSION}
+-> SYST:ERR?
+<- 0,"No error"
+-> FOO:BAR
+<- ERR 2 unknown command FOO:BAR
+-> PSU1:VOLT abc
+<- ERR 1 invalid number 'abc'
+-> PSU1:VOLT 99
+<- ERR 3 voltage out of range
+-> PSU1:VOLT
+<- ERR 1 wrong number of parameters
+-> SYST:ERR?
+<- 2,"unknown command FOO:BAR"
+-> SYST:ERR?
+<- 1,"invalid number 'abc'"
+-> SYST:ERR?
+<- 3,"voltage out of range"
+-> SYST:ERR?
+<- 1,"wrong number of parameters"
+-> SYST:ERR?
+<- 0,"No error"
+-> *IDN? extra
+<- ERR 1 wrong number of parameters

@@ -158,6 +158,49 @@ TEST(Axis, SameSeedGivesBitIdenticalTrajectory) {
   EXPECT_NE(trace(7), trace(8));
 }
 
+TEST(Axis, HomingRunFindsSwitchAndZeroesFrames) {
+  Axis a(AxisParams{}, 3);
+  a.enable(true);
+  EXPECT_FALSE(a.homed());
+  ASSERT_TRUE(a.start_homing());
+  EXPECT_TRUE(a.busy());
+  while (a.busy() && a.time() < 10.0) a.step();
+  // 50 mm at 20 mm/s
+  EXPECT_NEAR(a.time(), 2.5, 0.1);
+  EXPECT_TRUE(a.homed());
+  run(a, 0.3);
+  // Small overtravel after the switch while the carriage decelerates.
+  EXPECT_NEAR(a.encoder(), 0.0, 10e-6);
+  EXPECT_NEAR(a.reference(), 0.0, 10e-6);
+  ASSERT_TRUE(a.move_abs(0.020));
+  while (a.busy()) a.step();
+  run(a, 0.3);
+  EXPECT_NEAR(a.encoder(), 0.020, 3e-6);
+  // Both frames were zeroed while moving down (carriage +bl/2 relative to the motor);
+  // approaching from below puts it at -bl/2, so REF reads one full play band short.
+  EXPECT_NEAR(a.reference(), 0.020 - a.params().backlash, 2.5e-6);
+}
+
+TEST(Axis, LoadCellReadsExternalLoadAtRest) {
+  AxisParams p;
+  p.load_force = 7.0;
+  Axis a = ready_axis(p);
+  run(a, 0.5);
+  EXPECT_NEAR(a.load_cell(), 7.0, 0.5);
+  AxisParams q;
+  Axis b = ready_axis(q);
+  run(b, 0.5);
+  EXPECT_NEAR(b.load_cell(), 0.0, 0.5);
+}
+
+TEST(Axis, AuxPowerRaisesSteadyStateTemperature) {
+  AxisParams p;
+  p.aux_power = 8.0;
+  Axis a(p, 1);
+  run(a, 10.0 * p.r_th * p.c_th);
+  EXPECT_NEAR(a.state().temp, p.t_amb + 8.0 * p.r_th, 0.01 * 8.0 * p.r_th);
+}
+
 TEST(Axis, SupplyCurrentIsIdleAtRest) {
   Axis a(AxisParams{}, 1);
   EXPECT_DOUBLE_EQ(a.supply_current(24.0), 0.35);

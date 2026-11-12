@@ -11,6 +11,8 @@ namespace teststand {
 struct AxisParams {
   // Mechanics
   double stroke = 0.200;        // m
+  double start_pos = 0.050;     // m, absolute carriage position at power-up
+  double home_vel = 0.020;      // m/s, homing search speed towards the switch at 0
   double mass = 2.0;            // kg
   double viscous = 15.0;        // b, N*s/m
   double coulomb = 3.0;         // Fc, N
@@ -32,6 +34,7 @@ struct AxisParams {
   double c_th = 40.0;       // J/K (tau = r_th * c_th = 60 s)
   double t_amb = 25.0;      // degC
   double t_trip = 85.0;     // degC
+  double aux_power = 0.0;   // W, extra heat into the same node (DUT electronics)
   // Protection: trip if |i| stays at the limit longer than this
   double overcurrent_time = 0.5;  // s
   // Position controller (current command in A per m of error)
@@ -59,6 +62,7 @@ struct AxisState {
   double i = 0.0;          // A, actual motor current
   double temp = 25.0;      // degC
   double force = 0.0;      // N, motor force Kf*i
+  double friction = 0.0;   // N, friction force applied in the last step
 };
 
 class Axis {
@@ -75,11 +79,14 @@ class Axis {
   bool move_abs(double target, double vmax = 0.0, double amax = 0.0);
   // Raw setpoint jump without a profile (used for step-response tests).
   void set_setpoint(double x);
-  // Instant homing: the reference position is set to 0 at the current carriage position.
+  // Homing run: move towards the reference switch at absolute 0, then zero encoder and REF.
+  bool start_homing();
+  // Instant homing at the current position (tests and the CLI harness).
   void home();
 
   bool enabled() const { return enabled_; }
   bool homed() const { return homed_; }
+  bool homing() const { return homing_; }
   bool busy() const;
   AxisFault fault() const { return fault_; }
   void clear_fault();
@@ -106,6 +113,7 @@ class Axis {
   double t_ = 0.0;
   bool enabled_ = false;
   bool homed_ = false;
+  bool homing_ = false;
   AxisFault fault_ = AxisFault::None;
 
   TrapezoidProfile profile_;

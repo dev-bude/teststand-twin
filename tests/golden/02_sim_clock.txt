@@ -1,0 +1,35 @@
+# Clock modes, seed, timestamps on responses.
+-> SIM:MODE?
+<- LOCKSTEP
+-> SIM:TIME?
+<- 0.000
+-> SIM:WAIT 1.5
+<- OK
+-> SIM:TIME?
+<- 1.500
+-> SIM:SPEED 10
+<- OK
+-> SIM:MODE?
+<- REALTIME 10.00
+-> SIM:SPEED MAX
+<- OK
+-> SIM:SPEED?
+<- MAX
+-> SIM:MODE FAST
+<- ERR 1 expected REALTIME|LOCKSTEP
+-> SYST:TSTAMP ON
+<- @1.500 OK
+-> SIM:WAIT 0.25
+<- @1.750 OK
+-> SYST:TSTAMP OFF
+<- OK
+-> SIM:SEED 42
+<- OK
+-> SIM:TIME?
+<- 0.000
+-> TELE:RATE OFF
+<- OK
+-> TELE:RATE?
+<- 0.0
+-> TELE:RATE 51
+<- ERR 3 rate out of range

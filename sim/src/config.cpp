@@ -13,6 +13,8 @@ namespace {
 std::map<std::string, double*> axis_fields(AxisParams& p) {
   return {
       {"stroke_m", &p.stroke},
+      {"start_pos_m", &p.start_pos},
+      {"home_vel_m_per_s", &p.home_vel},
       {"mass_kg", &p.mass},
       {"viscous_Ns_per_m", &p.viscous},
       {"coulomb_N", &p.coulomb},

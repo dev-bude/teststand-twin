@@ -87,13 +87,28 @@ x_carriage − x_motor >  bl/2  ⇒  x_carriage = x_motor + bl/2
 Approaching a target from below leaves the carriage `bl/2` short, from above `bl/2` beyond it,
 so the bidirectional error `REF(from above) − REF(from below) ≈ bl`.
 
+### Homing
+
+At power-up the carriage sits at `start_pos` (absolute) and the incremental encoder and REF1
+both read 0. `DUT:AXIS:HOME` runs towards a reference switch at absolute 0 at `home_vel`; when the
+carriage reaches it, encoder and REF1 are zeroed there. Homing ends while moving down, so the
+carriage is at `+bl/2` relative to the motor at the zero point.
+
+### Load cell
+
+`LOAD1` reads the force transmitted to the carriage: motor force minus the friction force actually
+applied in the last step (including stiction). At rest it shows the external load only.
+
 ### Thermal
 
 ```
-Cth·dT/dt = R·i² − (T − T_amb)/Rth            τ = Rth·Cth = 60 s
+Cth·dT/dt = R·i² + P_aux − (T − T_amb)/Rth      τ = Rth·Cth = 60 s
+P_aux     = V_psu · I_idle                       (DUT electronics, ≈ 8.4 W at 24 V)
 ```
 
-Steady state: `T = T_amb + R·i²·Rth`.
+Steady state: `T = T_amb + (R·i² + P_aux)·Rth` (≈ 38 °C powered and idle).
+The `OVERHEAT` fault models blocked cooling: `Rth·k`, `Cth/k` (τ unchanged), so the drive trips
+at 85 °C after about three minutes of simulated time.
 
 ### Protection
 
@@ -110,11 +125,28 @@ The drive cannot be re-enabled until the fault is cleared.
 I_supply = I_idle + max(0, R·i² + Kf·i·v) / (η·V_psu)
 ```
 
+## Instruments
+
+| Device | Model |
+|---|---|
+| PSU1 | setpoint, current limit, output; terminal voltage `V_set − R_int·I` (R_int = 0.05 Ω); constant-current mode folds the voltage back |
+| DMM1 | ch1 supply voltage (σ 1 mV), ch2 shunt voltage 0.1 Ω (σ 10 µV), ch3 temperature sensor 10 mV/°C (σ 0.5 mV) |
+| REF1 | carriage position (stand-in for a laser interferometer) |
+| LOAD1 | transmitted force (σ 0.05 N) |
+
+Undervoltage: below 18 V at the DUT the drive disables itself. A short PSU dropout therefore
+leaves a recorded error and a disabled axis.
+
+Instrument noise uses its own PRNG stream, so adding or removing a query never changes the axis
+trajectory.
+
 ## Parameters
 
 | Key | Default | Unit | Meaning |
 |---|---|---|---|
 | `stroke_m` | 0.200 | m | travel |
+| `start_pos_m` | 0.050 | m | absolute carriage position at power-up |
+| `home_vel_m_per_s` | 0.020 | m/s | homing search speed |
 | `mass_kg` | 2.0 | kg | moving mass `m` |
 | `viscous_Ns_per_m` | 15 | N·s/m | `b` |
 | `coulomb_N` | 3.0 | N | `Fc` |

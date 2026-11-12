@@ -1,0 +1,45 @@
+# DUT axis: interlocks, homing, positioning, encoder vs reference.
+-> DUT:AXIS:STATE?
+<- DISABLED
+-> DUT:AXIS:ENABLE ON
+<- ERR 19 DUT supply off
+-> PSU1:VOLT 24
+<- OK
+-> PSU1:OUTP ON
+<- OK
+-> DUT:AXIS:ENABLE ON
+<- OK
+-> DUT:AXIS:STATE?
+<- NOT_HOMED
+-> DUT:AXIS:MOVE:ABS 50
+<- ERR 11 axis not homed
+-> DUT:AXIS:HOME
+<- OK
+-> DUT:AXIS:STATE?
+<- HOMING
+-> DUT:AXIS:MOVE:ABS 50
+<- ERR 10 axis busy
+-> *OPC?
+<- 1
+-> DUT:AXIS:STATE?
+<- IDLE
+-> DUT:AXIS:MOVE:ABS 250
+<- ERR 3 position out of range
+-> DUT:AXIS:VEL 100
+<- OK
+-> DUT:AXIS:MOVE:ABS 50
+<- OK
+-> *OPC?
+<- 1
+-> SIM:WAIT 0.3
+<- OK
+-> DUT:AXIS:POS?
+<~ 49\.99[5-9]\d|50\.00[0-4]\d
+-> REF1:POS?
+<~ 49\.99\d{3}
+-> LOAD1:FORCE?
+<~ -?0\.\d{3}
+-> DUT:AXIS:ENABLE OFF
+<- OK
+-> DUT:AXIS:STATE?
+<- DISABLED

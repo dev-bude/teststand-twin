@@ -1,0 +1,54 @@
+# Fault injection: unknown faults, communication faults, PSU dropout.
+-> FAULT:LIST?
+<- NONE
+-> FAULT:SET NOPE
+<- ERR 3 unknown fault NOPE
+-> SYST:ERR?
+<- 3,"unknown fault NOPE"
+-> FAULT:SET COMM_GARBAGE
+<- OK
+-> SIM:TIME?
+<- #000.0~
+-> SIM:TIME?
+<- 0.000
+-> FAULT:SET COMM_TIMEOUT
+<- OK
+-> *IDN?
+<!
+-> *IDN?
+<- TESTSTAND,SIM-CELL,SN0001,{VERSION}
+-> FAULT:SET ENC_NOISE 3
+<- OK
+-> FAULT:SET backlash
+<- OK
+-> FAULT:LIST?
+<- BACKLASH,ENC_NOISE
+-> FAULT:CLEAR ENC_NOISE
+<- OK
+-> FAULT:LIST?
+<- BACKLASH
+-> FAULT:CLEAR
+<- OK
+-> FAULT:LIST?
+<- NONE
+# A PSU dropout drops the DUT drive out and leaves an error in the queue.
+-> PSU1:VOLT 24
+<- OK
+-> PSU1:OUTP ON
+<- OK
+-> DUT:AXIS:ENABLE ON
+<- OK
+-> FAULT:SET PSU_DROPOUT
+<- OK
+-> PSU1:MEAS:VOLT?
+<- 0.000
+-> SIM:WAIT 0.25
+<- OK
+-> FAULT:LIST?
+<- NONE
+-> PSU1:MEAS:VOLT?
+<- 23.983
+-> DUT:AXIS:STATE?
+<- DISABLED
+-> SYST:ERR?
+<- 22,"DUT supply undervoltage, drive disabled"

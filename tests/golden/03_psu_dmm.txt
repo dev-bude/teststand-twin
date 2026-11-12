@@ -1,0 +1,33 @@
+# Power supply and multimeter: idle current through the shunt, supply voltage, temperature sensor.
+-> PSU1:MEAS:VOLT?
+<- 0.000
+-> PSU1:VOLT 24.0
+<- OK
+-> PSU1:CURR:LIM 2.0
+<- OK
+-> PSU1:OUTP ON
+<- OK
+-> PSU1:OUTP?
+<- ON
+-> PSU1:MEAS:CURR?
+<- 0.3500
+-> PSU1:MEAS:VOLT?
+<- 23.983
+-> DMM1:CONF:CHAN 2
+<- OK
+-> DMM1:MEAS?
+<~ 0\.03[45]\d{3}
+-> DMM1:CONF:CHAN 1
+<- OK
+-> DMM1:MEAS?
+<~ 23\.98\d{4}
+-> DMM1:CONF:CHAN 3
+<- OK
+-> DMM1:MEAS?
+<~ 0\.2[45]\d{4}
+-> DMM1:CONF:CHAN 4
+<- ERR 3 channel out of range
+-> PSU1:OUTP OFF
+<- OK
+-> PSU1:MEAS:CURR?
+<- 0.0000

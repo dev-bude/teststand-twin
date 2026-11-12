@@ -7,6 +7,9 @@ namespace teststand {
 
 Axis::Axis(const AxisParams& p, std::uint64_t seed) : p_(p), rng_(seed) {
   s_.temp = p_.t_amb;
+  // Incremental encoder and REF read 0 at power-up, wherever the carriage is.
+  s_.x_motor = s_.x_carriage = p_.start_pos;
+  home_motor_ = home_carriage_ = p_.start_pos;
   enc_ = read_encoder();
   prev_enc_ = enc_;
 }
@@ -50,7 +53,10 @@ void Axis::step() {
   if (enabled_) {
     double v_ff = 0.0;
     double a_ff = 0.0;
-    if (profiling_) {
+    if (homing_) {
+      x_set_ -= p_.home_vel * kDt;
+      v_ff = -p_.home_vel;
+    } else if (profiling_) {
       const auto smp = profile_.at(t_ - profile_t0_);
       x_set_ = smp.pos;
       v_ff = smp.vel;
@@ -76,9 +82,12 @@ void Axis::step() {
   if (std::abs(s_.v) < p_.stick_vel && std::abs(drive) <= p_.coulomb) {
     // Karnopp stiction: nearly at rest and the drive cannot break static friction.
     s_.v = 0.0;
+    s_.friction = drive;
   } else {
     const double acc = (drive - friction) / p_.mass;
-    s_.v += acc * kDt / (1.0 + slope * kDt / p_.mass);
+    const double dv = acc * kDt / (1.0 + slope * kDt / p_.mass);
+    s_.friction = drive - p_.mass * dv / kDt;
+    s_.v += dv;
   }
   s_.x_motor += s_.v * kDt;
 
@@ -90,8 +99,14 @@ void Axis::step() {
     s_.x_carriage = s_.x_motor + half;
   }
 
+  // Reference switch at absolute 0 ends the homing run.
+  if (homing_ && s_.x_carriage <= 0.0) {
+    homing_ = false;
+    home();
+  }
+
   // 5. Thermal: Cth dT/dt = R i^2 - (T - Tamb)/Rth
-  const double p_loss = p_.winding_r * s_.i * s_.i;
+  const double p_loss = p_.winding_r * s_.i * s_.i + p_.aux_power;
   s_.temp += (p_loss - (s_.temp - p_.t_amb) / p_.r_th) / p_.c_th * kDt;
 
   // 6. Protection
@@ -118,6 +133,15 @@ void Axis::enable(bool on) {
   }
   enabled_ = on;
   profiling_ = false;
+  homing_ = false;
+}
+
+bool Axis::start_homing() {
+  if (!enabled_) return false;
+  profiling_ = false;
+  homing_ = true;
+  homed_ = false;
+  return true;
 }
 
 bool Axis::move_abs(double target, double vmax, double amax) {
@@ -144,13 +168,13 @@ void Axis::home() {
   homed_ = true;
 }
 
-bool Axis::busy() const { return profiling_; }
+bool Axis::busy() const { return profiling_ || homing_; }
 
 void Axis::clear_fault() { fault_ = AxisFault::None; }
 
-double Axis::load_cell() const {
-  return s_.force - p_.viscous * s_.v - p_.coulomb * std::tanh(s_.v / p_.stribeck_vel);
-}
+// Force transmitted to the carriage: motor force minus the friction actually applied.
+// At rest under stiction this is the external load only.
+double Axis::load_cell() const { return s_.force - s_.friction; }
 
 double Axis::supply_current(double v_supply) const {
   if (v_supply <= 0.0) return 0.0;
