@@ -2,10 +2,10 @@
 #   docker compose up        ->  http://localhost:8000/
 
 # ---- build the C++ simulator --------------------------------------------------------------
-FROM debian:bookworm-slim AS sim
-RUN apt-get update \
- && apt-get install -y --no-install-recommends g++ cmake make ca-certificates \
- && rm -rf /var/lib/apt/lists/*
+# The full Python image already has g++, make and a CA bundle; CMake comes from PyPI over HTTPS.
+# No apt step: fewer moving parts, and it also works where plain-HTTP mirrors are slow.
+FROM python:3.12-bookworm AS sim
+RUN pip install --no-cache-dir "cmake>=3.20"
 WORKDIR /src
 COPY sim ./sim
 COPY tests/golden ./tests/golden
