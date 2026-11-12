@@ -4,6 +4,7 @@ import { Timeline } from "./timeline.js";
 import { CellView } from "./cell.js";
 import { AxisView } from "./axisview.js";
 import { Cell3D } from "./cell3d.js";
+import { BatchView } from "./batch.js";
 import { initialTheme, setTheme } from "./theme.js";
 
 const $ = (id) => document.getElementById(id);
@@ -121,6 +122,9 @@ const handlers = {
     $("recover").classList.toggle("attention", !!ev.problem);
     $("recover").title = ev.problem ? `Cell not ready: ${ev.problem}` : "Reset robot/fixture, clear stranded unit";
   },
+  batch_progress(ev) {
+    batchView.progress(ev);
+  },
   speed(ev) {
     $("speed").value = String(ev.speed);
   },
@@ -146,11 +150,15 @@ function connect() {
 }
 
 function frame() {
-  log.render();
-  plots.render();
-  if ($("cell").hidden) cell3d?.render();
-  else cell.render();
-  axisView.render();
+  // Nothing of the cell page is drawn while the batch view covers it: a hidden WebGL scene at
+  // 60 fps costs CPU that the batch simulators need.
+  if (!document.querySelector("main.grid").hidden) {
+    log.render();
+    plots.render();
+    if ($("cell").hidden) cell3d?.render();
+    else cell.render();
+    axisView.render();
+  }
   requestAnimationFrame(frame);
 }
 
@@ -332,6 +340,19 @@ $("recover").addEventListener("click", () => api("/api/recover", {}).catch(() =>
 $("speed").addEventListener("change", () => api("/api/speed", { speed: Number($("speed").value) }).catch(() => {}));
 $("runs").addEventListener("change", () => { if ($("runs").value) startReplay($("runs").value); });
 $("live").addEventListener("click", stopReplay);
+const batchView = new BatchView($("batch-view"), api);
+$("view-batch").addEventListener("click", () => {
+  const show = $("batch-view").hidden;
+  $("batch-view").hidden = !show;
+  document.querySelector("main.grid").hidden = show;
+  $("view-batch").classList.toggle("on", show);
+  $("view-batch").textContent = show ? "Cell" : "Batch";
+  if (show) batchView.show();
+  else {
+    plots.resize();
+    log.dirty = plots.dirty = cell.dirty = axisView.dirty = true;
+  }
+});
 $("theme").addEventListener("click", () =>
   setTheme(document.documentElement.dataset.theme === "dark" ? "isa" : "dark"));
 $("dl-log").addEventListener("click", () => log.download("log"));

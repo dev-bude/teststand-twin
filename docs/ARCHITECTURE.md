@@ -198,6 +198,32 @@ sequencer, so its protocol lines are logged exactly once.
 Clicking a log line highlights the step chip it belongs to and moves the plot marker to its
 simulation time (every line carries `sim_t` from the response timestamps).
 
+## Batch / Monte Carlo (`teststand/batch`, `teststand/analysis`)
+
+```
+python -m teststand batch --units 500 --seed 1 --workers 4      # or the Batch page in the UI
+```
+
+- **Workers** = LOCKSTEP simulator processes; one asyncio loop drives them all.
+- **Part variation** (`batch/parts.py`): per unit, friction, backlash, encoder scale error, thermal
+  resistance and idle current are drawn from normal distributions with a generator seeded by
+  `(batch seed, unit index)`. They travel with the unit into the simulator (`TRAY:LOAD … {json}`).
+- **Reproducible by construction**: before each unit the worker sends `SIM:SEED` with a seed derived
+  from (batch seed, index), which resets the whole cell; the serial `MC<seed>-<index>` seeds the DUT
+  model. Same batch seed ⇒ same results per unit, for any number of workers (tested with 1 vs 3).
+- **Full cell** for every unit: pick, clamp, scan, test, unload — the robot loop is exercised.
+- **Statistics** (`analysis/stats.py`, pure functions, unit-tested on synthetic data): yield, mean /
+  σ, histogram whose range includes the limits, Cp/Cpk (Cpu/Cpl for one-sided limits), failure
+  Pareto (failed measurement, or error code / timeout for ERRORs).
+  `analysis/batch_report.py` builds the summary from the database (`GET /api/batches/{id}/stats`).
+- **Throughput** on an 8-core laptop: 500 units with full protocol log in about 2 minutes
+  (≈ 4 units/s); the Python side (logging ~1300 lines per unit) is the limit, not the simulators.
+
+**Batch page** (`web/js/batch.js`): start / stop, progress, yield as a hero tile, failure Pareto as
+sorted bars, one histogram per limited measurement (limits dashed, mean as a line, out-of-limit bins
+in alarm colour and counted in the header), Cpk with a text verdict (capable ≥ 1.33, marginal,
+not capable < 1.00), hover tooltips, and a table view of the same numbers.
+
 ## Extension points
 
 **Add an instrument driver:** implement the matching interface in `teststand/hal/interfaces.py`,

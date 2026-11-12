@@ -100,6 +100,28 @@ def test_websocket_streams_events(client: TestClient) -> None:
         assert seen.get("telemetry", 0) >= 1
 
 
+def test_batch_endpoints(client: TestClient) -> None:
+    assert client.post("/api/batch", json={"units": 0}).status_code == 422
+    assert client.post("/api/batch", json={"units": 3, "seed": 5, "workers": 2}).json() == {
+        "started": True
+    }
+    assert client.post("/api/batch", json={"units": 3}).status_code == 409
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        b = client.get("/api/batches").json()[0]
+        if b["finished_at"]:
+            break
+        time.sleep(0.1)
+    assert b["done"] == 3 and b["seed"] == 5
+    stats = client.get(f"/api/batches/{b['id']}/stats").json()
+    assert stats["units"] == 3
+    m = {f"{x['step_id']}.{x['name']}": x for x in stats["measurements"]}
+    acc = m["position_accuracy.max_error_um"]
+    assert acc["n"] == 3 and acc["lo"] == -15 and len(acc["histogram"]["counts"]) == 30
+    assert "cpk" in acc["capability"]
+    assert client.get("/api/batches/999/stats").status_code == 404
+
+
 def test_scenario_logs_each_line_once(client: TestClient) -> None:
     # Regression: the scenario runner created a second sequencer on the same tap, so every
     # protocol line was stored and broadcast twice.

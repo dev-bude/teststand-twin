@@ -82,11 +82,13 @@ class Sequencer:
         *,
         bus: EventBus | None = None,
         db: Database | None = None,
+        store_log: bool = True,
     ) -> None:
         self.station = station
         self.sequence = sequence
         self.bus = bus or EventBus()
         self.db = db
+        self.store_log = store_log
         self.state = State.IDLE
         self._abort_requested = False
         self._task: asyncio.Task[Any] | None = None
@@ -355,7 +357,7 @@ class Sequencer:
         }
 
     def _on_protocol_event(self, ev: ProtocolEvent) -> None:
-        if self.db is not None and ev.unit_id is not None:
+        if self.store_log and self.db is not None and ev.unit_id is not None:
             self.db.add_log(ev)
         self._publish(
             {

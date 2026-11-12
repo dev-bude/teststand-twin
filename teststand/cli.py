@@ -120,6 +120,38 @@ async def _scenario(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+async def _batch(args: argparse.Namespace) -> int:
+    import time
+
+    from teststand.analysis.batch_report import format_text, summarize
+    from teststand.batch.runner import BatchConfig, BatchProgress, BatchRunner
+
+    db = Database(args.db)
+    cfg = BatchConfig(
+        units=args.units,
+        seed=args.seed,
+        workers=args.workers,
+        sequence=args.sequence,
+        store_log=not args.no_log,
+    )
+    t0 = time.monotonic()
+
+    def progress(p: BatchProgress) -> None:
+        if p.done % max(1, p.total // 20) == 0 or p.done == p.total:
+            rate = p.done / (time.monotonic() - t0)
+            print(
+                f"  {p.done:5d}/{p.total}  pass {p.passed}  fail {p.failed}  error {p.errors}"
+                f"  ({rate:.1f} units/s)",
+                flush=True,
+            )
+
+    batch_id = await BatchRunner(cfg, db).run(on_unit=progress)
+    print(f"batch {batch_id} finished in {time.monotonic() - t0:.1f} s\n")
+    print(format_text(summarize(db, batch_id)))
+    db.close()
+    return 0
+
+
 def _print_result(r: UnitResult) -> None:
     for s in r.steps:
         print(
@@ -175,6 +207,17 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--db", default="teststand.db")
     serve.add_argument("--sequence", type=Path, default=DEFAULT_SEQUENCE)
 
+    batch = sub.add_parser("batch", help="Monte Carlo batch: many units in parallel simulators")
+    batch.add_argument("--units", type=int, default=100)
+    batch.add_argument("--seed", type=int, default=1)
+    batch.add_argument("--workers", type=int, default=4)
+    batch.add_argument(
+        "--speed", default="max", help="accepted for compatibility; batches run LOCKSTEP"
+    )
+    batch.add_argument("--db", default="teststand.db")
+    batch.add_argument("--sequence", type=Path, default=DEFAULT_SEQUENCE)
+    batch.add_argument("--no-log", action="store_true", help="do not store the protocol log")
+
     scen = sub.add_parser("scenario", parents=[common], help="play demo scenarios")
     scen.add_argument("name", nargs="?", help="scenario name or 'all'")
     scen.add_argument("--list", action="store_true")
@@ -194,6 +237,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_run(args))
     if args.command == "scenario":
         return asyncio.run(_scenario(args))
+    if args.command == "batch":
+        return asyncio.run(_batch(args))
     if args.command == "serve":
         import uvicorn
 

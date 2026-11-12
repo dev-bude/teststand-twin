@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from teststand.analysis.batch_report import summarize, to_dict
 from teststand.api.runtime import Busy, Runtime, RuntimeConfig
 from teststand.hal.sim_process import REPO_ROOT
 from teststand.report.html import render_unit_report
@@ -36,6 +37,14 @@ class FaultRequest(BaseModel):
     name: str
     on: bool = True
     value: float | None = None
+
+
+class BatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    units: int = Field(default=100, ge=1, le=5000)
+    seed: int = Field(default=1, ge=0, le=999_999)
+    workers: int = Field(default=4, ge=1, le=16)
+    store_log: bool = True
 
 
 class SpeedRequest(BaseModel):
@@ -147,9 +156,33 @@ def create_app(cfg: RuntimeConfig | None = None, web_dir: Path = WEB_DIR) -> Fas
         except KeyError as e:
             raise HTTPException(404, "unit not found") from e
 
+    @app.post("/api/batch")
+    async def batch(req: BatchRequest) -> dict[str, Any]:
+        try:
+            rt.start_batch(req.units, req.seed, req.workers, req.store_log)
+        except Busy as e:
+            raise HTTPException(409, str(e)) from e
+        return {"started": True}
+
+    @app.post("/api/batch/stop")
+    async def batch_stop() -> dict[str, Any]:
+        rt.stop_batch()
+        return {"stopping": rt.batch_running}
+
+    @app.get("/api/batches")
+    async def batches() -> list[dict[str, Any]]:
+        rows = _db().conn.execute(
+            "SELECT b.id, b.started_at, b.finished_at, b.seed, b.units, "
+            "COUNT(u.id) AS done, SUM(u.verdict = 'PASS') AS passed "
+            "FROM batches b LEFT JOIN units u ON u.batch_id = b.id GROUP BY b.id ORDER BY b.id DESC"
+        )
+        return [dict(r) for r in rows]
+
     @app.get("/api/batches/{batch_id}/stats")
-    async def batch_stats(batch_id: int) -> dict[str, Any]:
-        raise HTTPException(501, "batch statistics arrive with M8")
+    async def batch_stats(batch_id: int, bins: int = 30) -> dict[str, Any]:
+        if _db().conn.execute("SELECT 1 FROM batches WHERE id = ?", (batch_id,)).fetchone() is None:
+            raise HTTPException(404, "batch not found")
+        return to_dict(summarize(_db(), batch_id, bins=max(5, min(bins, 100))))
 
     # ---- live events --------------------------------------------------------------------------
 

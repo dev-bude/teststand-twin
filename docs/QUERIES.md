@@ -5,6 +5,8 @@ Schema: [`teststand/storage/schema.sql`](../teststand/storage/schema.sql). Open 
 
 ## Yield per batch
 
+(`python -m teststand batch` fills `batches` and `units.batch_id`.)
+
 ```sql
 SELECT b.id AS batch,
        COUNT(*) AS units,

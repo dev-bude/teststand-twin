@@ -75,6 +75,8 @@ class Runtime:
     _faults: list[str] = field(default_factory=list)
     _last_frame: Frame = field(default_factory=dict)
     _ready_problem: str | None = None
+    _batch_task: asyncio.Task[Any] | None = None
+    _batch_runner: Any = None
 
     # ---- lifecycle ----------------------------------------------------------------------------
 
@@ -102,6 +104,10 @@ class Runtime:
             self.abort()
             with contextlib.suppress(BaseException):
                 await self._task
+        if self.batch_running:
+            self.stop_batch()
+            with contextlib.suppress(BaseException):
+                await self._batch_task  # type: ignore[misc]
         if self._tele_task is not None:
             self._tele_task.cancel()
             with contextlib.suppress(BaseException):
@@ -222,6 +228,35 @@ class Runtime:
         if fixture.get("unit"):
             return f"unit {fixture['unit']} still in the fixture"
         return None
+
+    # ---- batch (own LOCKSTEP simulators, independent of the live cell) ------------------------
+
+    @property
+    def batch_running(self) -> bool:
+        return self._batch_task is not None and not self._batch_task.done()
+
+    def start_batch(self, units: int, seed: int, workers: int, store_log: bool) -> None:
+        from teststand.batch.runner import BatchConfig, BatchRunner
+
+        if self.batch_running:
+            raise Busy("a batch is already running")
+        assert self.db is not None
+        cfg = BatchConfig(
+            units=units, seed=seed, workers=workers, sequence=self.cfg.sequence, store_log=store_log
+        )
+        self._batch_runner = BatchRunner(cfg, self.db, self.bus)
+        self._batch_task = asyncio.create_task(self._run_batch())
+
+    async def _run_batch(self) -> None:
+        try:
+            await self._batch_runner.run()
+        except Exception as e:
+            log.exception("batch failed")
+            self.bus.publish({"type": "error", "text": f"batch: {e}"})
+
+    def stop_batch(self) -> None:
+        if self._batch_runner is not None:
+            self._batch_runner.abort()
 
     def abort(self) -> None:
         if self._sequencer is not None:
