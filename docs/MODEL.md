@@ -1,3 +1,156 @@
-# Model
+# Simulation model
 
-To be written.
+All quantities are SI inside the simulator. Parameters live in
+[`sim/config/default.json`](../sim/config/default.json); the compiled-in defaults in
+`sim/include/teststand/axis.hpp` are identical and a test keeps them in sync.
+
+## Time integration
+
+Fixed step `dt = 1 ms`, one call of `Axis::step()` per step, in this order:
+
+1. sample the encoder, run the position controller
+2. current loop
+3. mechanics (velocity, then position — semi-implicit Euler)
+4. backlash between motor and carriage
+5. thermal model
+6. protection
+
+Randomness (encoder noise) comes from a seeded `mt19937_64` with a Box-Muller normal
+distribution. `std::normal_distribution` is avoided on purpose: its output differs between
+standard libraries, which would break cross-platform determinism.
+
+## DUT: linear direct-drive axis
+
+### Mechanics
+
+```
+m·dv/dt = Kf·i − b·v − Fc·tanh(v/vs) − F_load
+```
+
+The friction term is linearised around the current velocity and applied implicitly, so a sharp
+Coulomb characteristic (`vs` = 0.1 mm/s) stays stable at 1 ms.
+
+**Stiction (Karnopp model).** If `|v| < v_stick` and `|Kf·i − F_load| ≤ Fc`, the axis is held
+(`v = 0`). Without it, a residual controller force lets the carriage creep and the
+bidirectional error is not reproducible.
+
+### Current loop
+
+First-order lag with exact discretisation, saturated at `±I_max`:
+
+```
+i ← i + (i_cmd − i)·(1 − e^(−dt/τ_i))
+```
+
+### Position controller
+
+PID on the encoder, with a profile velocity in the derivative path and model-based feed-forward:
+
+```
+e      = x_set − x_enc
+i_cmd  = Kp·e + Ki·∫e dt + Kd·LPF(v_ff − v_enc) + i_ff
+i_ff   = (m·a_ff + b·v_ff + Fc·tanh(v_ff/vs) + F_load) / Kf
+```
+
+Anti-windup: the integrator runs only while `i_deadband < |e| < i_zone` (integral separation
+plus a one-count deadband against friction hunting) and not while the output is saturated in
+the direction of the error.
+
+Gains: ωn ≈ 280 rad/s, ζ ≈ 1 (`Kp = m·ωn²/Kf`, `Kd ≈ 2ζωn·m/Kf`).
+Result for a 1 mm raw step: overshoot < 1 %, settling into ±10 µm in ≈ 90 ms.
+
+### Trajectory
+
+Trapezoidal velocity profile (`vmax`, `amax`), triangular when the distance is too short to reach
+`vmax`. The controller gets position, velocity and acceleration from the profile.
+
+### Encoder and reference
+
+The encoder sits on the **motor side**:
+
+```
+y = round(((x_motor − x_home)·(1 + scale_err) + N(0, σ)) / res) · res
+```
+
+`REF1` (stand-in for a laser interferometer) reads the **carriage** position, zeroed at homing.
+Position accuracy of the DUT = encoder vs REF1.
+
+### Backlash (play model)
+
+The carriage follows the motor only outside a band of width `bl`:
+
+```
+x_motor − x_carriage >  bl/2  ⇒  x_carriage = x_motor − bl/2
+x_carriage − x_motor >  bl/2  ⇒  x_carriage = x_motor + bl/2
+```
+
+Approaching a target from below leaves the carriage `bl/2` short, from above `bl/2` beyond it,
+so the bidirectional error `REF(from above) − REF(from below) ≈ bl`.
+
+### Thermal
+
+```
+Cth·dT/dt = R·i² − (T − T_amb)/Rth            τ = Rth·Cth = 60 s
+```
+
+Steady state: `T = T_amb + R·i²·Rth`.
+
+### Protection
+
+| Code | Trip | Effect |
+|---|---|---|
+| 20 | `|i|` at the current limit for longer than `overcurrent_time` | drive disabled |
+| 21 | `T > T_trip` | drive disabled |
+
+The drive cannot be re-enabled until the fault is cleared.
+
+### Supply side
+
+```
+I_supply = I_idle + max(0, R·i² + Kf·i·v) / (η·V_psu)
+```
+
+## Parameters
+
+| Key | Default | Unit | Meaning |
+|---|---|---|---|
+| `stroke_m` | 0.200 | m | travel |
+| `mass_kg` | 2.0 | kg | moving mass `m` |
+| `viscous_Ns_per_m` | 15 | N·s/m | `b` |
+| `coulomb_N` | 3.0 | N | `Fc` |
+| `stribeck_vel_m_per_s` | 1e-4 | m/s | `vs`, tanh smoothing |
+| `stick_vel_m_per_s` | 1e-5 | m/s | stiction velocity threshold |
+| `force_const_N_per_A` | 20 | N/A | `Kf` |
+| `load_force_N` | 0 | N | `F_load` |
+| `i_max_A` | 5.0 | A | current limit |
+| `tau_i_s` | 0.001 | s | current-loop time constant |
+| `enc_res_m` | 1e-6 | m | encoder resolution |
+| `enc_sigma_m` | 0.5e-6 | m | encoder noise σ |
+| `enc_scale_err` | 20e-6 | – | encoder scale error |
+| `backlash_m` | 5e-6 | m | play band `bl` |
+| `winding_r_ohm` | 2.0 | Ω | `R` |
+| `r_th_K_per_W` | 1.5 | K/W | `Rth` |
+| `c_th_J_per_K` | 40 | J/K | `Cth` |
+| `t_amb_C` | 25 | °C | ambient |
+| `t_trip_C` | 85 | °C | overtemperature trip |
+| `overcurrent_time_s` | 0.5 | s | allowed time at the current limit |
+| `kp_A_per_m` | 8000 | A/m | `Kp` |
+| `ki_A_per_m_s` | 80000 | A/(m·s) | `Ki` |
+| `kd_A_s_per_m` | 56 | A·s/m | `Kd` |
+| `d_filter_tau_s` | 0.001 | s | derivative filter |
+| `i_zone_m` | 50e-6 | m | integrate only below this error |
+| `i_deadband_m` | 1e-6 | m | ... and above this error |
+| `feed_forward` | true | – | model-based feed-forward on/off |
+| `vmax_m_per_s` | 0.200 | m/s | default profile speed |
+| `amax_m_per_s2` | 2.0 | m/s² | default profile acceleration |
+| `idle_current_A` | 0.35 | A | DUT electronics |
+| `drive_efficiency` | 0.9 | – | `η` |
+
+## Command-line harness
+
+```sh
+teststand-sim step --target-mm 1 --duration 0.5 --csv step.csv          # raw step
+teststand-sim step --profile --target-mm 50 --duration 0.6 --csv move.csv
+```
+
+CSV columns: `t_s, setpoint_m, encoder_m, reference_m, current_A, temp_C`.

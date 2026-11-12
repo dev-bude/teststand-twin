@@ -1,1 +1,36 @@
-{}
+{
+  "_comment": "All values SI. Equations and meaning: docs/MODEL.md",
+  "axis": {
+    "stroke_m": 0.200,
+    "mass_kg": 2.0,
+    "viscous_Ns_per_m": 15.0,
+    "coulomb_N": 3.0,
+    "stribeck_vel_m_per_s": 1e-4,
+    "stick_vel_m_per_s": 1e-5,
+    "force_const_N_per_A": 20.0,
+    "load_force_N": 0.0,
+    "i_max_A": 5.0,
+    "tau_i_s": 0.001,
+    "enc_res_m": 1e-6,
+    "enc_sigma_m": 0.5e-6,
+    "enc_scale_err": 20e-6,
+    "backlash_m": 5e-6,
+    "winding_r_ohm": 2.0,
+    "r_th_K_per_W": 1.5,
+    "c_th_J_per_K": 40.0,
+    "t_amb_C": 25.0,
+    "t_trip_C": 85.0,
+    "overcurrent_time_s": 0.5,
+    "kp_A_per_m": 8000.0,
+    "ki_A_per_m_s": 80000.0,
+    "kd_A_s_per_m": 56.0,
+    "d_filter_tau_s": 0.001,
+    "i_zone_m": 50e-6,
+    "i_deadband_m": 1e-6,
+    "feed_forward": true,
+    "vmax_m_per_s": 0.200,
+    "amax_m_per_s2": 2.0,
+    "idle_current_A": 0.35,
+    "drive_efficiency": 0.9
+  }
+}
