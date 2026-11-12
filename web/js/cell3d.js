@@ -199,14 +199,22 @@ export class Cell3D {
     S.add(this.burst);
 
     // HTML labels and the operation caption
+    // Labels sit off to the side on a thin leader line, so they never cover the equipment.
     this.overlay = document.createElement("div");
     this.overlay.className = "labels3d";
     this.container.append(this.overlay);
+    const svgNS = "http://www.w3.org/2000/svg";
+    this.leaders = document.createElementNS(svgNS, "svg");
+    this.overlay.append(this.leaders);
     for (const [key, text] of [["tray", "TRAY"], ["fixture", "FIXTURE"], ["pass", "PASS"], ["fail", "FAIL"]]) {
       const el = document.createElement("span");
       el.textContent = text;
       this.overlay.append(el);
-      this.labels[key] = el;
+      const line = document.createElementNS(svgNS, "polyline");
+      const dot = document.createElementNS(svgNS, "circle");
+      dot.setAttribute("r", "2.5");
+      this.leaders.append(line, dot);
+      this.labels[key] = { el, line, dot };
     }
     this.caption = document.createElement("div");
     this.caption.className = "caption3d";
@@ -324,7 +332,7 @@ export class Cell3D {
       pass: `PASS · ${f.bins?.pass ?? 0}`,
       fail: `FAIL · ${f.bins?.fail ?? 0}`,
     };
-    this.labels.fixture.classList.toggle("alarm", fx.state === "FAULT");
+    this.labels.fixture.el.classList.toggle("alarm", fx.state === "FAULT");
     let text;
     if (err) text = "ROBOT ERROR — collision, press Recover";
     else if (r.op) text = `${r.op.replace("SLOT", "slot ")}${r.unit ? `  ·  holding ${r.unit}` : ""}`;
@@ -350,15 +358,42 @@ export class Cell3D {
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
     const w = this.container.clientWidth, h = this.container.clientHeight;
+    // Anchor = a point on the object; the label is pushed outwards from the cell centre (in screen
+    // space, so it works for any camera angle) and joined to the anchor by a leader line.
     const anchors = {
-      tray: W([-0.025, 0.345], 0.03), fixture: W([ST.FIXTURE[0], ST.FIXTURE[1] + 0.055], 0.07),
-      pass: W([ST.BIN_PASS[0], ST.BIN_PASS[1] - 0.06], 0.07), fail: W([ST.BIN_FAIL[0], ST.BIN_FAIL[1] - 0.06], 0.07),
+      tray: W([0.08, 0.30], H.tray + 0.01),   // visible end, not behind the column
+      fixture: W(ST.FIXTURE, H.fixture + 0.03),
+      pass: W(ST.BIN_PASS, 0.055), fail: W(ST.BIN_FAIL, 0.055),
     };
-    for (const [key, el] of Object.entries(this.labels)) {
-      const p = anchors[key].clone().project(this.camera);
-      el.style.transform = `translate(-50%, -50%) translate(${((p.x + 1) / 2) * w}px, ${((1 - p.y) / 2) * h}px)`;
-      el.style.display = p.z < 1 ? "" : "none";
+    const toScreen = (v) => {
+      const p = v.clone().project(this.camera);
+      return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h, p.z];
+    };
+    const [cx, cy] = toScreen(W([0.12, 0.0], 0));
+    this.leaders.setAttribute("width", String(w));
+    this.leaders.setAttribute("height", String(h));
+    for (const [key, { el, line, dot }] of Object.entries(this.labels)) {
       if (this.labelText?.[key]) el.textContent = this.labelText[key];
+      const [ax, ay, z] = toScreen(anchors[key]);
+      const visible = z < 1;
+      el.style.display = line.style.display = dot.style.display = visible ? "" : "none";
+      if (!visible) continue;
+      let dx = ax - cx, dy = ay - cy;
+      const n = Math.hypot(dx, dy) || 1;
+      dx /= n;
+      dy /= n;
+      const len = 42;
+      let ex = ax + dx * len, ey = ay + dy * len - 10;     // elbow of the leader
+      const right = dx >= 0;
+      const tw = el.offsetWidth || 60, th = el.offsetHeight || 16;
+      // keep the label inside the view
+      ex = Math.min(Math.max(ex, right ? 6 : tw + 14), right ? w - tw - 14 : w - 6);
+      ey = Math.min(Math.max(ey, th / 2 + 4), h - th / 2 - 4);
+      const tx = ex + (right ? 8 : -8);                     // short horizontal shoulder
+      line.setAttribute("points", `${ax},${ay} ${ex},${ey} ${tx},${ey}`);
+      dot.setAttribute("cx", String(ax));
+      dot.setAttribute("cy", String(ay));
+      el.style.transform = `translate(${right ? tx + 3 : tx - 3 - tw}px, ${ey - th / 2}px)`;
     }
   }
 }

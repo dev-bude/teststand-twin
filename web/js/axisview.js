@@ -83,11 +83,13 @@ export class AxisView {
       ctx.strokeRect(cx - bw / 2, railY - 19, bw, 4);
       ctx.setLineDash([]);
     }
-    // error arrow: encoder minus reference, ×1000
-    const err = (enc - ref) * MAG;
+    // error arrow: encoder minus reference, ×1000 — at standstill only; while moving the
+    // difference is dynamic following error, not positioning accuracy
+    const moving = Math.abs(a.vel ?? 0) >= 1e-4;
+    const err = moving ? 0 : (enc - ref) * MAG;
     const ex = X(Math.max(0, Math.min(STROKE, ref + err)));
     const errUm = (enc - ref) * 1e6;
-    const big = Math.abs(errUm) > 15;
+    const big = !moving && Math.abs(errUm) > 15;
     ctx.strokeStyle = big ? C.alarm : C.accent;
     ctx.fillStyle = ctx.strokeStyle;
     ctx.lineWidth = 2;
@@ -109,6 +111,7 @@ export class AxisView {
       stateEl.classList.toggle("alarm", fault);
     }
     ctx.fillStyle = big ? C.alarm : C.muted;
-    ctx.fillText(`enc − REF ${errUm >= 0 ? "+" : ""}${errUm.toFixed(1)} µm · backlash ${((a.backlash ?? 0) * 1e6).toFixed(0)} µm`, x0, 26);
+    const errText = moving ? "moving (error shown at standstill)" : `${errUm >= 0 ? "+" : ""}${errUm.toFixed(1)} µm`;
+    ctx.fillText(`enc − REF ${errText} · backlash ${((a.backlash ?? 0) * 1e6).toFixed(0)} µm`, x0, 26);
   }
 }

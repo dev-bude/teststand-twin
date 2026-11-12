@@ -100,9 +100,13 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); f
           overflow: hidden; background: var(--panel-2); }
 .cell3d canvas { display: block; }
 .labels3d { position: absolute; inset: 0; pointer-events: none; }
-.labels3d span { position: absolute; left: 0; top: 0; font-size: 11px; color: var(--muted); font-weight: 600;
-                 background: var(--panel-2); padding: 0 4px; border-radius: 2px; opacity: .9; white-space: nowrap; }
-.labels3d span.alarm { color: var(--alarm); }
+.labels3d svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.labels3d polyline { fill: none; stroke: var(--muted); stroke-width: 1; }
+.labels3d circle { fill: var(--panel-2); stroke: var(--muted); stroke-width: 1.2; }
+.labels3d span { position: absolute; left: 0; top: 0; font-size: 11px; color: var(--fg); font-weight: 600;
+                 background: var(--panel); border: 1px solid var(--line); padding: 1px 5px; border-radius: 2px;
+                 white-space: nowrap; line-height: 14px; }
+.labels3d span.alarm { color: var(--alarm); border-color: var(--alarm); }
 .caption3d { position: absolute; left: 8px; top: 8px; padding: 3px 8px; font-size: 12px; font-weight: 600;
              background: var(--panel); border: 1px solid var(--line); border-radius: 3px; }
 .caption3d.alarm { color: var(--alarm); border: 2px solid var(--alarm); }
