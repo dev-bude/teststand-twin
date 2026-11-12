@@ -293,7 +293,7 @@ button.attention { background: var(--warn); color: #1d1503; border-color: var(--
 .stats-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .tooltip { position: absolute; z-index: 20; pointer-events: none; background: var(--panel); border: 1px solid var(--line);
            border-radius: 3px; padding: 4px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, .2); }
-button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+#view-batch.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 
 /* uPlot */
 .uplot { font-family: inherit; }

@@ -231,6 +231,9 @@ function narration(ev) {
     el.querySelector(".events")?.insertAdjacentHTML("beforeend",
       `<div>fault injected: <b>${esc(ev.name)}</b> ${ev.at === "start" ? "at start" : `before ${esc(ev.at.slice(5))}`}</div>`);
     log.add({ dir: "evt", device: "SCENARIO", text: `fault injected: ${ev.name} (${ev.at})`, level: "warn", sim_t: lastSimT });
+  } else if (ev.event === "recovering") {
+    el.querySelector(".events")?.insertAdjacentHTML("beforeend",
+      "<div>error state held for 3 s · <b>recovering</b>: robot reset, cell cleared, unit retested</div>");
   } else if (ev.event === "end") {
     el.classList.add(ev.passed ? "ok" : "bad");
     el.insertAdjacentHTML("beforeend", `<div class="result">${ev.passed

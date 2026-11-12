@@ -1,0 +1,11 @@
+services:
+  teststand:
+    build: .
+    image: teststand-twin:latest
+    ports:
+      - "8000:8000"
+    volumes:
+      - teststand-data:/data
+
+volumes:
+  teststand-data:

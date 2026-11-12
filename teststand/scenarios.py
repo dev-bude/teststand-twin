@@ -7,6 +7,7 @@ pytest, so every scenario is also an integration test.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -91,6 +92,7 @@ async def run_scenario(
     db: Database | None = None,
     bus: EventBus | None = None,
     sequencer: Sequencer | None = None,
+    pause_before_recovery_s: float = 0.0,
 ) -> ScenarioResult:
     """Run one scenario. Pass the caller's ``sequencer`` when one already exists for this
     station: a second sequencer would subscribe to the same tap and log every line twice."""
@@ -142,6 +144,10 @@ async def run_scenario(
         await _check(sc.expect, first, station, log_lines, out.failures, "run 1")
 
         if sc.recover_and_retest is not None:
+            # In the UI, hold the error state for a moment so a viewer sees what happened.
+            if pause_before_recovery_s > 0:
+                bus.publish({"type": "scenario", "event": "recovering", "name": sc.name})
+                await asyncio.sleep(pause_before_recovery_s)
             await station.sim.clear_faults()
             await handling.recover()
             log_lines.clear()

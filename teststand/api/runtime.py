@@ -200,6 +200,7 @@ class Runtime:
                 db=self.db,
                 bus=self.bus,
                 sequencer=self._sequencer,
+                pause_before_recovery_s=3.0,
             )
         except Exception as e:
             log.exception("scenario failed")
