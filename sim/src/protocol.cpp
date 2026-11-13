@@ -135,10 +135,12 @@ std::optional<Reply> Session::poll_wait() {
   switch (wait_) {
     case Wait::None:
       return std::nullopt;
-    case Wait::Opc:
-      if (cell_.busy() && cell_.time() < wait_until_) return std::nullopt;
+    case Wait::Opc: {
+      const bool busy = wait_busy_ ? wait_busy_() : cell_.busy();
+      if (busy && cell_.time() < wait_until_) return std::nullopt;
       wait_ = Wait::None;
-      return finish(cell_.busy() ? "0" : "1", false);
+      return finish(busy ? "0" : "1", false);
+    }
     case Wait::Timer:
       if (cell_.time() < wait_until_) return std::nullopt;
       wait_ = Wait::None;
@@ -176,18 +178,27 @@ const std::map<std::string, Session::Handler>& Session::table() {
     c.reset();
     return std::string("OK");
   };
-  T["*OPC?"] = [this, &c](const Cmd& cmd) {
-    want_args(cmd.args, 0, 1);
-    const double timeout =
-        cmd.args.empty() ? kDefaultOpcTimeout : in_range(number(cmd.args[0]), 0.0, 3600.0, "timeout");
-    if (c.mode == ClockMode::Lockstep) {
-      c.advance_while([&c] { return c.busy(); }, timeout);
-      return std::string(c.busy() ? "0" : "1");
-    }
-    wait_ = Wait::Opc;
-    wait_until_ = c.time() + timeout;
-    return std::string(kWait);
+  // *OPC? waits for everything; DEV:OPC? only for that device, so a robot preparing the next
+  // unit and an axis under test can move in parallel without waiting for each other.
+  auto opc = [this, &c](std::function<bool()> busy) {
+    return [this, &c, busy](const Cmd& cmd) {
+      want_args(cmd.args, 0, 1);
+      const double timeout = cmd.args.empty() ? kDefaultOpcTimeout
+                                              : in_range(number(cmd.args[0]), 0.0, 3600.0, "timeout");
+      if (c.mode == ClockMode::Lockstep) {
+        c.advance_while(busy, timeout);
+        return std::string(busy() ? "0" : "1");
+      }
+      wait_ = Wait::Opc;
+      wait_busy_ = busy;
+      wait_until_ = c.time() + timeout;
+      return std::string(kWait);
+    };
   };
+  T["*OPC?"] = opc([&c] { return c.busy(); });
+  T["ROBOT1:OPC?"] = opc([&c] { return c.robot_busy(); });
+  T["DUT:AXIS:OPC?"] = opc([&c] { return c.axis().busy(); });
+  T["FIXTURE1:OPC?"] = opc([&c] { return c.fixture_busy(); });
   T["*CLS"] = [&c](const Cmd& cmd) {
     want_args(cmd.args, 0, 0);
     while (c.pop_error()) {

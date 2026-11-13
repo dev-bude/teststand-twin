@@ -94,6 +94,11 @@ class Cell {
 
   double time() const { return t_; }
   bool busy() const;
+  // Per-device busy, for device-scoped waits (ROBOT1:OPC? etc.).
+  bool robot_busy() const { return robot_.busy(); }
+  bool fixture_busy() const {
+    return fixture_state_ == FixtureState::Clamping || fixture_state_ == FixtureState::Unclamping;
+  }
 
   ClockMode mode = ClockMode::Lockstep;
   double speed = 1.0;       // REALTIME factor
@@ -117,7 +122,7 @@ class Cell {
   void tray_clear();
   const std::array<std::optional<Unit>, kSlots>& tray() const { return tray_; }
   Error robot_pick(const std::string& source);  // "1".."8" or "FIXTURE"
-  Error robot_place(const std::string& target);  // FIXTURE, BIN_PASS, BIN_FAIL
+  Error robot_place(const std::string& target);  // FIXTURE, BUFFER, BIN_PASS, BIN_FAIL
   Error robot_home();
   // Manual jog (teach-pendant style): free XY move with Z up, Z axis, gripper.
   Error robot_move(Point p);
@@ -180,6 +185,7 @@ class Cell {
   std::string robot_op_;
   FixtureState fixture_state_ = FixtureState::Open;
   std::optional<Unit> fixture_unit_;
+  std::optional<Unit> buffer_unit_;
   double fixture_timer_ = 0.0;
   std::vector<std::string> bin_pass_, bin_fail_;
 };

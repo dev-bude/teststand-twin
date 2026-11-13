@@ -27,6 +27,7 @@ struct AxisParams {
   double enc_res = 1e-6;       // m
   double enc_sigma = 0.5e-6;   // m
   double enc_scale_err = 20e-6;  // relative
+  double ref_scale_err = 0.0;  // reference sensor alignment
   double backlash = 5e-6;      // m, full play band
   // Thermal
   double winding_r = 2.0;   // ohm
@@ -97,7 +98,8 @@ class Axis {
   double time() const { return t_; }
   double setpoint() const { return x_set_; }
   double encoder() const { return enc_; }
-  double reference() const { return s_.x_carriage - home_carriage_; }
+  // REF1 reads the carriage; ref_scale_err models its mounting alignment (cosine error).
+  double reference() const { return (s_.x_carriage - home_carriage_) * (1.0 + p_.ref_scale_err); }
   double load_cell() const;
   const AxisState& state() const { return s_; }
   AxisParams& params() { return p_; }

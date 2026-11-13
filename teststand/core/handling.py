@@ -69,7 +69,9 @@ class CellHandling:
     async def _settle_both(self) -> None:
         """Wait for robot and fixture (``*OPC?`` covers all pending motion), then check both."""
         if not await self.station.robot.wait(self.motion_timeout_s):
-            raise HandlingError(30, "robot/fixture did not finish")
+            raise HandlingError(30, "robot did not finish")
+        if not await self.station.fixture.wait(self.motion_timeout_s):
+            raise HandlingError(30, "fixture did not finish")
         if await self.station.robot.state() is RobotState.ERROR:
             raise HandlingError(17, "robot collision while retracting")
         state = await self.station.fixture.state()

@@ -221,8 +221,11 @@ class ScpiClient:
     async def query_float(self, command: str, timeout: float | None = None) -> float:
         return await self.query(command, parse_float, timeout)
 
-    async def opc(self, timeout_s: float, wall_timeout: float | None = None) -> bool:
-        """``*OPC? <timeout>``: True when all operations finished within ``timeout_s`` sim time."""
+    async def opc(
+        self, timeout_s: float, wall_timeout: float | None = None, device: str | None = None
+    ) -> bool:
+        """``*OPC? <timeout>`` (all operations) or ``<device>:OPC? <timeout>`` (that device only):
+        True when finished within ``timeout_s`` simulation time."""
 
         def parse(text: str) -> bool:
             if text not in ("0", "1"):
@@ -230,7 +233,8 @@ class ScpiClient:
             return text == "1"
 
         wall = wall_timeout if wall_timeout is not None else timeout_s + self.timeout
-        return await self.query(f"*OPC? {timeout_s:g}", parse, wall)
+        head = f"{device}:OPC?" if device else "*OPC?"
+        return await self.query(f"{head} {timeout_s:g}", parse, wall)
 
     # ---- internals ----------------------------------------------------------------------------
 

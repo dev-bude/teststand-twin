@@ -103,7 +103,7 @@ class SimLinearAxis(LinearAxis):
         return await self.c.query(f"{self.name}:STATE?", _parse_axis_state)
 
     async def wait(self, timeout_s: float) -> bool:
-        return await self.c.opc(timeout_s)
+        return await self.c.opc(timeout_s, device="DUT:AXIS")
 
 
 class SimReferenceSensor(ReferenceSensor):
@@ -171,7 +171,7 @@ class SimRobot(Robot):
         return None if text == "NONE" else text
 
     async def wait(self, timeout_s: float) -> bool:
-        return await self.c.opc(timeout_s)
+        return await self.c.opc(timeout_s, device=self.name)
 
 
 class SimFixture(Fixture):
@@ -195,7 +195,7 @@ class SimFixture(Fixture):
         return await self.c.query(f"{self.name}:STATE?", _enum_parser(FixtureState))
 
     async def wait(self, timeout_s: float) -> bool:
-        return await self.c.opc(timeout_s)
+        return await self.c.opc(timeout_s, device=self.name)
 
 
 class SimScanner(Scanner):

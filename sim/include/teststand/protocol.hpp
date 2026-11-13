@@ -53,6 +53,7 @@ class Session {
   enum class Wait { None, Opc, Timer };
   Wait wait_ = Wait::None;
   double wait_until_ = 0.0;
+  std::function<bool()> wait_busy_;  // what the pending wait is waiting for
 };
 
 std::string format_double(double v, int decimals);

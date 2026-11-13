@@ -9,7 +9,8 @@ import { OrbitControls } from "../vendor/OrbitControls.js";
 import { css, onThemeChange } from "./theme.js";
 
 const L1 = 0.30, L2 = 0.25;
-const ST = { FIXTURE: [0.40, 0.10], BIN_PASS: [0.25, -0.30], BIN_FAIL: [-0.10, -0.35], HOME: [0.30, 0.20] };
+const ST = { FIXTURE: [0.40, 0.10], BIN_PASS: [0.25, -0.30], BIN_FAIL: [-0.10, -0.35], HOME: [0.30, 0.20],
+             BUFFER: [0.40, 0.00] };
 const slot = (k) => [-0.20 + 0.05 * k, 0.30];
 const UNIT = 0.022;
 const H = {  // heights [m]
@@ -136,6 +137,11 @@ export class Cell3D {
     this.carriage = this.mesh(new THREE.BoxGeometry(0.012, 0.012, 0.014), this.M.carriage);
     S.add(this.carriage);
     this.fixtureUnit = this.unitMesh(W([fx, fy], H.fixture + UNIT / 2));
+    // staging nest for the next unit (pipelined handling)
+    const nest = this.mesh(new THREE.BoxGeometry(0.05, 0.02, 0.05), this.M.plate, { receive: true });
+    nest.position.copy(W(ST.BUFFER, 0.01));
+    S.add(nest);
+    this.bufferUnit = this.unitMesh(W(ST.BUFFER, 0.02 + UNIT / 2));
 
     // bins: open boxes with a verdict-coloured rim
     this.binUnits = {};
@@ -327,6 +333,7 @@ export class Cell3D {
     (f.tray ?? []).forEach((s, k) => { this.trayUnits[k].visible = !!s; });
     const fx = f.fixture ?? {};
     this.fixtureUnit.visible = !!fx.unit;
+    this.bufferUnit.visible = !!f.buffer;
     const jaw = fx.jaw ?? (fx.state === "CLAMPED" ? 1 : 0);
     const jg = 0.03 + (0.017 - 0.03) * jaw;
     const [fxX, fxY] = ST.FIXTURE;

@@ -166,6 +166,43 @@ async def _batch(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _cycle(args: argparse.Namespace) -> int:
+    from teststand.batch.cycle import compare
+
+    r = await compare(args.units)
+    for mode in ("sequential", "pipelined"):
+        d = r[mode]
+        util = ", ".join(f"{k} {100 * v:.0f} %" for k, v in d["utilisation"].items())
+        print(
+            f"{mode:11s} cycle {d['cycle_time_s']:6.2f} s   total {d['total_s']:6.1f} s   "
+            f"utilisation: {util}"
+        )
+    print(f"pipelining: cycle time {r['cycle_time_gain_pct']:+.1f} % shorter")
+    return 0
+
+
+async def _grr(args: argparse.Namespace) -> int:
+    from teststand.batch.grr_study import GrrConfig, run_grr
+
+    cfg = GrrConfig(
+        parts=args.parts,
+        appraisers=args.appraisers,
+        trials=args.trials,
+        misalignment_ppm=args.misalignment_ppm,
+        seed=args.seed,
+    )
+    r = (await run_grr(cfg))["result"]
+    print(
+        f"Gage R&R ({r['parts']} parts x {r['appraisers']} appraisers x {r['trials']} trials, "
+        f"{cfg.step}.{cfg.measurement})"
+    )
+    print(f"  repeatability (EV)   {r['pct_repeatability']:6.1f} % of study variation")
+    print(f"  reproducibility (AV) {r['pct_reproducibility']:6.1f} %")
+    print(f"  part variation (PV)  {r['pct_part']:6.1f} %")
+    print(f"  %GRR {r['pct_grr']:.1f} %   ndc {r['ndc']}   -> {r['verdict']}")
+    return 0
+
+
 def _print_result(r: UnitResult) -> None:
     for s in r.steps:
         print(
@@ -238,6 +275,21 @@ def main(argv: list[str] | None = None) -> int:
         help="slow process drift over the batch (for SPC demos)",
     )
 
+    cyc = sub.add_parser("cycle", help="cycle-time study: sequential vs pipelined handling")
+    cyc.add_argument("--units", type=int, default=5)
+
+    grr = sub.add_parser("grr", help="Gage R&R study of the positioning measurement")
+    grr.add_argument("--parts", type=int, default=10)
+    grr.add_argument("--appraisers", type=int, default=3)
+    grr.add_argument("--trials", type=int, default=2)
+    grr.add_argument(
+        "--misalignment-ppm",
+        type=float,
+        default=0.0,
+        help="reference sensor misalignment between stations",
+    )
+    grr.add_argument("--seed", type=int, default=1)
+
     scen = sub.add_parser("scenario", parents=[common], help="play demo scenarios")
     scen.add_argument("name", nargs="?", help="scenario name or 'all'")
     scen.add_argument("--list", action="store_true")
@@ -257,6 +309,10 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(_run(args))
     if args.command == "scenario":
         return asyncio.run(_scenario(args))
+    if args.command == "cycle":
+        return asyncio.run(_cycle(args))
+    if args.command == "grr":
+        return asyncio.run(_grr(args))
     if args.command == "batch":
         return asyncio.run(_batch(args))
     if args.command == "serve":

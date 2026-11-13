@@ -139,3 +139,53 @@ TEST(Cell, OvertemperatureFaultReachesErrorQueue) {
   EXPECT_EQ(s.handle("SYST:ERR?").text, "21,\"overtemperature trip\"");
   EXPECT_EQ(s.handle("DUT:AXIS:MOVE:ABS 50").text, "ERR 21 axis fault, send DUT:AXIS:RESET");
 }
+
+TEST(Session, DeviceScopedOpcWaitsOnlyForThatDevice) {
+  Cell cell;  // bench mode, LOCKSTEP
+  Session s(cell);
+  for (const char* cmd : {"PSU1:VOLT 24", "PSU1:OUTP ON", "DUT:AXIS:ENABLE ON", "ROBOT1:PICK 1"}) {
+    s.handle(cmd);
+  }
+  // Tray is empty, so give the robot something long to do instead: a free move.
+  ASSERT_EQ(s.handle("ROBOT1:MOVE -200 300").text, "OK");
+  const double t0 = cell.time();
+  EXPECT_EQ(s.handle("DUT:AXIS:OPC? 5").text, "1");  // axis is idle: no time passes
+  EXPECT_DOUBLE_EQ(cell.time(), t0);
+  EXPECT_TRUE(cell.robot_busy());
+  EXPECT_EQ(s.handle("ROBOT1:OPC? 10").text, "1");
+  EXPECT_FALSE(cell.robot_busy());
+  EXPECT_GT(cell.time(), t0 + 0.2);
+  EXPECT_EQ(s.handle("FIXTURE1:OPC?").text, "1");
+}
+
+TEST(Session, BufferStationHoldsTheNextUnit) {
+  Cell cell;
+  Session s(cell);
+  for (const char* cmd : {"SIM:BENCH OFF", "TRAY:LOAD 2 SN-NEXT", "ROBOT1:PICK 2", "*OPC?",
+                          "ROBOT1:PLACE BUFFER", "*OPC?"}) {
+    ASSERT_NE(s.handle(cmd).text.rfind("ERR", 0), 0u) << cmd;
+  }
+  EXPECT_EQ(s.handle("ROBOT1:HOLD?").text, "NONE");
+  EXPECT_EQ(s.handle("ROBOT1:PLACE BUFFER").text, "ERR 12 gripper empty");
+  ASSERT_EQ(s.handle("ROBOT1:PICK BUFFER").text, "OK");
+  s.handle("*OPC?");
+  EXPECT_EQ(s.handle("ROBOT1:HOLD?").text, "SN-NEXT");
+  EXPECT_EQ(s.handle("ROBOT1:PICK BUFFER").text, "ERR 19 gripper already holding a unit");
+}
+
+TEST(Axis, ReferenceAlignmentScalesTheReference) {
+  teststand::AxisParams p;
+  p.ref_scale_err = 100e-6;
+  teststand::Axis a(p, 1);
+  a.home();
+  a.enable(true);
+  ASSERT_TRUE(a.move_abs(0.150));
+  while (a.busy()) a.step();
+  const teststand::AxisParams q;
+  teststand::Axis b(q, 1);
+  b.home();
+  b.enable(true);
+  ASSERT_TRUE(b.move_abs(0.150));
+  while (b.busy()) b.step();
+  EXPECT_NEAR(a.reference() - b.reference(), 0.150 * 100e-6, 1e-6);
+}

@@ -1,0 +1,27 @@
+# Short functional check for cycle-time studies: handling is a large share of the cycle here,
+# which is where pipelining pays off.
+name: quick_check
+version: 1
+description: Supply, homing and a two-point positioning check.
+
+steps:
+  - id: power_on
+    use: power_on
+    params: {voltage: 24.0, current_limit: 2.0}
+    limits:
+      idle_current_a: {lo: 0.30, hi: 0.40}
+    on_fail: abort
+
+  - id: home
+    use: home
+    limits:
+      homing_time_s: {hi: 5.0}
+
+  - id: position_accuracy
+    use: position_accuracy
+    params: {targets_mm: [20, 150], repeats: 1}
+    limits:
+      max_error_um: {lo: -15, hi: 15}
+
+  - id: power_off
+    use: power_off

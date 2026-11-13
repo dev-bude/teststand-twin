@@ -48,6 +48,20 @@ class BatchRequest(BaseModel):
     drift: str = Field(default="none", pattern=r"^(none|backlash_wear|encoder_drift|guide_wear)$")
 
 
+class CycleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    units: int = Field(default=5, ge=2, le=8)
+
+
+class GrrRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    parts: int = Field(default=10, ge=2, le=30)
+    appraisers: int = Field(default=3, ge=1, le=5)
+    trials: int = Field(default=2, ge=2, le=5)
+    misalignment_ppm: float = Field(default=0.0, ge=0, le=200)
+    seed: int = Field(default=1, ge=0, le=999_999)
+
+
 class CommandRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     line: str = Field(min_length=1, max_length=200, pattern=r"^[ -~]+$")
@@ -125,6 +139,27 @@ def create_app(cfg: RuntimeConfig | None = None, web_dir: Path = WEB_DIR) -> Fas
         except Busy as e:
             raise HTTPException(409, str(e)) from e
         return {"started": name}
+
+    @app.post("/api/cycle")
+    async def cycle(req: CycleRequest) -> dict[str, Any]:
+        """Cycle-time study: sequential vs pipelined handling (own simulators)."""
+        from teststand.batch.cycle import compare
+
+        return await compare(req.units)
+
+    @app.post("/api/grr")
+    async def grr(req: GrrRequest) -> dict[str, Any]:
+        """Gage R&R study on the twin (own simulators)."""
+        from teststand.batch.grr_study import GrrConfig, run_grr
+
+        cfg = GrrConfig(
+            parts=req.parts,
+            appraisers=req.appraisers,
+            trials=req.trials,
+            misalignment_ppm=req.misalignment_ppm,
+            seed=req.seed,
+        )
+        return await run_grr(cfg)
 
     @app.post("/api/command")
     async def command(req: CommandRequest) -> dict[str, Any]:

@@ -44,6 +44,7 @@ class PositionAccuracy(Step[PositionAccuracyParams]):
         up: dict[float, list[float]] = {t: [] for t in p.targets_mm}
         down: dict[float, list[float]] = {t: [] for t in p.targets_mm}
         errors: list[float] = []
+        positions: list[float] = []
 
         async def move(mm: float) -> None:
             await st.axis.move_abs(mm * 1e-3)
@@ -58,6 +59,7 @@ class PositionAccuracy(Step[PositionAccuracyParams]):
             ref = await st.ref.position()
             bucket[target].append(ref)
             errors.append((enc - ref) * 1e6)
+            positions.append(ref)
 
         for _ in range(p.repeats):
             for t in p.targets_mm:
@@ -76,4 +78,21 @@ class PositionAccuracy(Step[PositionAccuracyParams]):
             Reading("max_error_um", max_error, "um"),
             Reading("repeatability_um", repeat, "um"),
             Reading("bidirectional_um", bidir, "um"),
+            Reading("scale_error_ppm", scale_error_ppm(positions, errors), "ppm"),
         ]
+
+
+def scale_error_ppm(positions_m: list[float], errors_um: list[float]) -> float:
+    """Slope of a least-squares line through (position, encoder - reference): the linear
+    (scale) part of the positioning error, in ppm. Averages over every point measured, so it is
+    far less noisy than a single maximum."""
+    n = len(positions_m)
+    if n < 2:
+        return 0.0
+    mx = sum(positions_m) / n
+    my = sum(errors_um) / n
+    sxx = sum((x - mx) ** 2 for x in positions_m)
+    if sxx == 0:
+        return 0.0
+    sxy = sum((x - mx) * (y - my) for x, y in zip(positions_m, errors_um, strict=True))
+    return sxy / sxx  # um per m = ppm

@@ -27,6 +27,7 @@ std::map<std::string, double*> axis_fields(AxisParams& p) {
       {"enc_res_m", &p.enc_res},
       {"enc_sigma_m", &p.enc_sigma},
       {"enc_scale_err", &p.enc_scale_err},
+      {"ref_scale_err", &p.ref_scale_err},
       {"backlash_m", &p.backlash},
       {"winding_r_ohm", &p.winding_r},
       {"r_th_K_per_W", &p.r_th},

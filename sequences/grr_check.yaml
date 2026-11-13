@@ -1,0 +1,22 @@
+# Measurement-system study (Gage R&R): positioning scale error, averaged over 5 targets x 2
+# directions x 2 repeats. Used by `python -m teststand grr`.
+name: grr_check
+version: 1
+description: Positioning scale error for measurement-system analysis.
+
+steps:
+  - id: power_on
+    use: power_on
+    limits:
+      idle_current_a: {lo: 0.30, hi: 0.40}
+    on_fail: abort
+
+  - id: home
+    use: home
+
+  - id: position_accuracy
+    use: position_accuracy
+    params: {targets_mm: [10, 60, 110, 160, 190], repeats: 2}
+
+  - id: power_off
+    use: power_off

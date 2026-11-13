@@ -7,6 +7,12 @@
 <- OK
 -> SIM:TIME?
 <- 1.500
+-> SYST:TSTAMP ON
+<- @1.500 OK
+-> SIM:WAIT 0.25
+<- @1.750 OK
+-> SYST:TSTAMP OFF
+<- OK
 -> SIM:SPEED 10
 <- OK
 -> SIM:MODE?
@@ -17,12 +23,6 @@
 <- MAX
 -> SIM:MODE FAST
 <- ERR 1 expected REALTIME|LOCKSTEP
--> SYST:TSTAMP ON
-<- @1.500 OK
--> SIM:WAIT 0.25
-<- @1.750 OK
--> SYST:TSTAMP OFF
-<- OK
 -> SIM:SEED 42
 <- OK
 -> SIM:TIME?

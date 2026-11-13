@@ -83,6 +83,7 @@ const std::map<std::string, Point>& Cell::stations() {
     m["BIN_PASS"] = {0.25, -0.30};
     m["BIN_FAIL"] = {-0.10, -0.35};
     m["HOME"] = {0.30, 0.20};
+    m["BUFFER"] = {0.40, 0.00};  // staging nest next to the fixture (pipelining)
     return m;
   }();
   return s;
@@ -108,6 +109,7 @@ void Cell::reset() {
     push_error(code, msg);
   };
   held_.reset();
+  buffer_unit_.reset();
   robot_at_ = "HOME";
   robot_target_ = stations().at("HOME");
   robot_op_.clear();
@@ -264,6 +266,17 @@ std::deque<Robot::Action> Cell::program(const std::string& station, bool close,
 Error Cell::robot_pick(const std::string& source) {
   if (auto e = robot_ready()) return e;
   if (held_) return Error{{err::kInterlock, "gripper already holding a unit"}};
+  if (source == "BUFFER") {
+    if (!buffer_unit_) return Error{{err::kNoUnit, "buffer empty"}};
+    robot_.run(program("BUFFER", true, [this] {
+      held_ = std::move(buffer_unit_);
+      buffer_unit_.reset();
+    }));
+    robot_at_ = "BUFFER";
+    robot_target_ = stations().at(robot_at_);
+    robot_op_ = "PICK BUFFER";
+    return std::nullopt;
+  }
   if (source == "FIXTURE") {
     if (fixture_state_ != FixtureState::Open) {
       return Error{{err::kInterlock, "fixture not open"}};
@@ -308,6 +321,12 @@ Error Cell::robot_place(const std::string& target) {
       fixture_unit_ = std::move(held_);
       held_.reset();
       mount(fixture_unit_);
+    }));
+  } else if (target == "BUFFER") {
+    if (buffer_unit_) return Error{{err::kInterlock, "buffer occupied"}};
+    robot_.run(program("BUFFER", false, [this] {
+      buffer_unit_ = std::move(held_);
+      held_.reset();
     }));
   } else if (target == "BIN_PASS" || target == "BIN_FAIL") {
     const bool pass = target == "BIN_PASS";
@@ -547,6 +566,7 @@ std::string Cell::telemetry_json() const {
                 : fixture_state_ == FixtureState::Fault      ? 0.5
                                                              : 0.0}}},
       {"tray", tray},
+      {"buffer", serial_or_null(buffer_unit_)},
       {"bins", {{"pass", bin_pass_.size()}, {"fail", bin_fail_.size()}}},
       {"bench", bench_},
       {"faults", active_faults()},

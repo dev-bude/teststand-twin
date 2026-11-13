@@ -247,6 +247,18 @@ primitives in the simulator: `ROBOT1:MOVE <x_mm> <y_mm>` (Z must be up, target r
   and the control chart flags it long before the yield collapses. Note that the four rules
   together also produce some false alarms on a stable process (about one per 90 points).
 
+## Cycle time and Gage R&R
+
+- **Cycle study** (`batch/cycle.py`, `POST /api/cycle`, `teststand cycle`): the same units handled
+  sequentially and pipelined (robot stages the next unit in `BUFFER` during the test). Runs in
+  REALTIME ×10 because LOCKSTEP advances time only inside one connection's wait, which would
+  serialize robot and tester. The UI draws both runs as a Gantt chart per resource; result is
+  not bit-for-bit deterministic (wall-clock scheduling), the gain is typically 11–15 %.
+- **Gage R&R** (`analysis/grr.py`, `batch/grr_study.py`, `POST /api/grr`, `teststand grr`): ANOVA
+  method, crossed design parts × appraisers × trials on `scale_error_ppm` (`sequences/grr_check.yaml`).
+  Appraisers are stations with different reference alignment (`ref_scale_err`). Aligned: ~21 %
+  (conditionally acceptable); 10 ppm: ~59 %; 30 ppm: ~90 %.
+
 ## Extension points
 
 **Add an instrument driver:** implement the matching interface in `teststand/hal/interfaces.py`,

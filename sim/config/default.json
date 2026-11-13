@@ -16,6 +16,7 @@
     "enc_res_m": 1e-6,
     "enc_sigma_m": 0.5e-6,
     "enc_scale_err": 20e-6,
+    "ref_scale_err": 0.0,
     "backlash_m": 5e-6,
     "winding_r_ohm": 2.0,
     "r_th_K_per_W": 1.5,

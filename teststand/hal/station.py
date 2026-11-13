@@ -70,7 +70,7 @@ class Station:
 
     async def wait_idle(self, timeout_s: float = 30.0) -> bool:
         """Wait until no operation is pending (used before retrying an interrupted step)."""
-        return await self.axis.wait(timeout_s)
+        return await self.sim.c.opc(timeout_s)  # all devices
 
     async def identify(self) -> dict[str, str]:
         return {

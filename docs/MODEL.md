@@ -163,6 +163,7 @@ trajectory.
 | `BIN_PASS` | 0.25 | −0.30 |
 | `BIN_FAIL` | −0.10 | −0.35 |
 | `HOME` | 0.30 | 0.20 |
+| `BUFFER` (staging nest) | 0.40 | 0.00 |
 
 ### Robot
 
@@ -184,6 +185,9 @@ owner (tray slot → gripper → fixture → bin) when the gripper action comple
 collision before that point leaves it where it was. `ROBOT_COLLISION` stops the next move half
 way, the robot goes to `ERROR` (code 17) and refuses motion until `ROBOT1:RESET`.
 
+`BUFFER` holds one unit next to the fixture, so the robot can stage unit k+1 while unit k is
+tested (pipelined handling).
+
 ### Fixture, scanner, units
 
 - Fixture: `OPEN` → `MOVING` (0.2 s) → `CLAMPED`; `CLAMP_FAIL` ends in `FAULT` (code 18) until
@@ -204,6 +208,12 @@ way, the robot goes to `ERROR` (code 17) and refuses motion until `ROBOT1:RESET`
 | `FIXTURE1:CLAMP` | robot down in the fixture |
 | `ROBOT1:PLACE/PICK FIXTURE` | fixture not open (or occupied / empty) |
 | `ROBOT1:PICK` | gripper already holding a unit |
+
+### Reference sensor alignment
+
+`ref_scale_err` (default 0) scales the reference reading: `ref = x · (1 + ref_scale_err)` — a
+cosine error of the interferometer mount. The Gage R&R study gives each "appraiser" station its
+own value to show how a mounting error becomes reproducibility error.
 
 ## Parameters
 

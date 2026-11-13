@@ -10,7 +10,8 @@
 import { css, onThemeChange } from "./theme.js";
 
 const L1 = 0.30, L2 = 0.25, Q2_LIMIT = 2.8;
-const ST = { FIXTURE: [0.40, 0.10], BIN_PASS: [0.25, -0.30], BIN_FAIL: [-0.10, -0.35], HOME: [0.30, 0.20] };
+const ST = { FIXTURE: [0.40, 0.10], BIN_PASS: [0.25, -0.30], BIN_FAIL: [-0.10, -0.35], HOME: [0.30, 0.20],
+             BUFFER: [0.40, 0.00] };
 const slot = (k) => [-0.20 + 0.05 * k, 0.30];
 const VIEW = { xmin: -0.30, xmax: 0.58, ymin: -0.45, ymax: 0.40 };
 const TRAIL_S = 1.5;
@@ -144,6 +145,11 @@ export class CellView {
       f?.axis?.state === "FAULT" ? C.alarm : C["equip-dark"]);
     this.text([fxX, fxY + 0.052], "FIXTURE", C.muted, "center");
     this.text([fxX, fxY - 0.058], fx.state, fx.state === "FAULT" ? C.alarm : C.muted, "center", fx.state === "FAULT");
+    // staging nest (pipelined handling)
+    this.plate([ST.BUFFER[0] - 0.025, ST.BUFFER[1] - 0.025], [ST.BUFFER[0] + 0.025, ST.BUFFER[1] + 0.025],
+      C["equip-light"], C.equip);
+    if (f?.buffer) this.unit(ST.BUFFER);
+    this.text([ST.BUFFER[0] + 0.035, ST.BUFFER[1] - 0.004], "BUFFER", C.muted);
     // bins
     for (const [name, pass] of [["BIN_PASS", true], ["BIN_FAIL", false]]) {
       const [bx, by] = ST[name];

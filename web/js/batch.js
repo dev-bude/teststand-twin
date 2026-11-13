@@ -36,13 +36,36 @@ export class BatchView {
         <div class="tiles"></div>
         <div class="batch-main">
           <section class="panel pareto"><div class="panel-title">Failure Pareto <span class="hint muted">units per cause</span></div><div class="pareto-list"></div></section>
-          <section class="panel hists"><div class="panel-title">Measurements <span class="hint muted">histogram per limited measurement · dashed = limits · line = mean</span>
+          <section class="panel hists"><div class="tabs"><button data-tab="meas" class="on">Measurements</button>
+            <button data-tab="cycle">Cycle time</button><button data-tab="grr">Gage R&amp;R</button></div>
+            <div class="tab-cycle hidden">
+              <div class="study-bar"><b>Sequential vs pipelined handling</b>
+                <span class="muted">while unit k is tested, the robot stages unit k+1 in the buffer next to the fixture</span>
+                <label>units <select id="cy-units"><option>3</option><option>4</option><option selected>5</option><option>6</option></select></label>
+                <button id="cy-run" class="primary">Run study</button></div>
+              <div class="cycle-sum"></div>
+              <canvas class="gantt" data-mode="sequential"></canvas>
+              <canvas class="gantt" data-mode="pipelined"></canvas>
+              <div class="muted gantt-note">REALTIME ×10: robot and tester run in parallel on a running clock. Bars = operations, label = unit; ▼ = unit leaves the cell.</div>
+            </div>
+            <div class="tab-grr hidden">
+              <div class="study-bar"><b>Measurement system analysis</b>
+                <span class="muted">position_accuracy.scale_error_ppm · parts × appraisers (stations) × trials, ANOVA method</span>
+                <label>parts <input id="g-parts" type="number" min="2" max="30" value="10"></label>
+                <label>appraisers <input id="g-appr" type="number" min="1" max="5" value="3"></label>
+                <label>trials <input id="g-trials" type="number" min="2" max="5" value="2"></label>
+                <label>reference misalignment <select id="g-mis"><option value="0">0 ppm (aligned)</option>
+                  <option value="10">10 ppm</option><option value="30">30 ppm</option></select></label>
+                <button id="g-run" class="primary">Run study</button></div>
+              <div class="grr-out"></div>
+            </div>
+            <div class="tab-meas"><div class="panel-title">Measurements <span class="hint muted">histogram per limited measurement · dashed = limits · line = mean</span>
             <button id="b-table" class="mini">table view</button></div>
             <div class="spc"><div class="spc-head"><b>Control chart (I-MR)</b>
               <select id="b-spc" title="measurement"></select>
               <span class="muted">production order · limits from the first 25 units (phase I) · Western Electric rules</span></div>
               <canvas class="spc-i"></canvas><canvas class="spc-mr"></canvas><div class="spc-alarms"></div></div>
-            <div class="hist-grid"></div><div class="stats-table hidden"></div></section>
+            <div class="hist-grid"></div><div class="stats-table hidden"></div></div></section>
         </div>
       </div>
       <div class="tooltip hidden"></div>`;
@@ -57,7 +80,16 @@ export class BatchView {
       g.classList.toggle("hidden", showTable);
       $("#b-table", root).textContent = showTable ? "chart view" : "table view";
     });
-    onThemeChange(() => this.render());
+    onThemeChange(() => { this.render(); this.drawGantt(); });
+    for (const b of root.querySelectorAll(".tabs button")) {
+      b.addEventListener("click", () => {
+        for (const x of root.querySelectorAll(".tabs button")) x.classList.toggle("on", x === b);
+        for (const t of ["meas", "cycle", "grr"]) $(`.tab-${t}`, root).classList.toggle("hidden", t !== b.dataset.tab);
+        if (b.dataset.tab === "cycle") this.drawGantt();
+      });
+    }
+    $("#cy-run", root).addEventListener("click", () => this.runCycle());
+    $("#g-run", root).addEventListener("click", () => this.runGrr());
     $("#b-spc", root).addEventListener("change", (e) => this.selectSpc(e.target.value));
     new ResizeObserver(() => this.drawHists()).observe($(".hist-grid", root));
   }
@@ -196,6 +228,58 @@ export class BatchView {
     box.insertAdjacentHTML("beforeend", ` · CL ${fmt(c.cl)} · UCL ${fmt(c.ucl)} · LCL ${fmt(c.lcl)} ${c.unit}`);
   }
 
+  // ---- cycle-time study ----------------------------------------------------------------------
+
+  async runCycle() {
+    const btn = $("#cy-run", this.root);
+    btn.disabled = true;
+    $(".cycle-sum", this.root).textContent = "running both flows in their own simulators …";
+    try {
+      this.cycle = await this.api("/api/cycle", { units: Number($("#cy-units", this.root).value) });
+    } catch {
+      this.cycle = null;
+    }
+    btn.disabled = false;
+    this.drawGantt();
+  }
+
+  drawGantt() {
+    const c = this.cycle;
+    const sum = $(".cycle-sum", this.root);
+    if (!c) return;
+    const s = c.sequential, p = c.pipelined;
+    const util = (d) => Object.entries(d.utilisation).map(([k, v]) => `${k} ${Math.round(100 * v)} %`).join(" · ");
+    sum.innerHTML = `<div class="tile hero"><div class="k">Cycle time gain</div><div class="v">${c.cycle_time_gain_pct.toFixed(1)} %</div>` +
+      `<div class="sub muted">${s.cycle_time_s.toFixed(2)} s → ${p.cycle_time_s.toFixed(2)} s per unit</div></div>` +
+      `<div class="tile"><div class="k">Sequential</div><div class="v">${s.cycle_time_s.toFixed(2)} s</div><div class="sub muted">${util(s)}</div></div>` +
+      `<div class="tile"><div class="k">Pipelined</div><div class="v">${p.cycle_time_s.toFixed(2)} s</div><div class="sub muted">${util(p)}</div></div>`;
+    const tmax = Math.max(s.total_s, p.total_s);
+    const C = { robot: css("--sig-a"), fixture: css("--sig-c"), tester: css("--sig-b"), ink: css("--muted"),
+                fg: css("--fg"), line: css("--line"), surf: css("--panel-2") };
+    for (const canvas of this.root.querySelectorAll("canvas.gantt")) {
+      drawGantt(canvas, canvas.dataset.mode === "sequential" ? s : p, tmax, C);
+    }
+  }
+
+  // ---- Gage R&R ----------------------------------------------------------------------------
+
+  async runGrr() {
+    const btn = $("#g-run", this.root);
+    const out = $(".grr-out", this.root);
+    btn.disabled = true;
+    out.textContent = "measuring every part with every appraiser, every trial a full cell cycle …";
+    try {
+      const r = await this.api("/api/grr", {
+        parts: Number($("#g-parts", this.root).value), appraisers: Number($("#g-appr", this.root).value),
+        trials: Number($("#g-trials", this.root).value), misalignment_ppm: Number($("#g-mis", this.root).value),
+      });
+      out.innerHTML = grrHtml(r);
+    } catch {
+      out.textContent = "study failed";
+    }
+    btn.disabled = false;
+  }
+
   drawHists() {
     if (!this.limited) return;
     const C = { bar: css("--sig-a"), bad: css("--alarm"), lim: css("--warn"), ink: css("--muted"), line: css("--line"), fg: css("--fg"), surf: css("--panel-2") };
@@ -296,6 +380,82 @@ function drawControl(canvas, values, o, C) {
   ctx.fillText("unit 1", left, h - 3);
   ctx.textAlign = "right";
   ctx.fillText(`unit ${values.length}`, left + pw, h - 3);
+}
+
+// Gantt: one lane per resource, bars = operations (label = unit number), alternating shade per
+// unit so neighbours stay distinct without a categorical palette; markers where units leave.
+function drawGantt(canvas, d, tmax, C) {
+  const dpr = devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const lanes = ["robot", "fixture", "tester"];
+  const left = 92, right = 12, top = 20, bottom = 18;
+  const lh = (h - top - bottom) / lanes.length;
+  const X = (t) => left + (t / tmax) * (w - left - right);
+  ctx.font = "600 12px system-ui";
+  ctx.fillStyle = C.fg;
+  ctx.textAlign = "left";
+  ctx.fillText(`${d.mode} · cycle ${d.cycle_time_s.toFixed(2)} s`, 4, 13);
+  ctx.font = "11px system-ui";
+  lanes.forEach((lane, k) => {
+    const y = top + k * lh;
+    ctx.fillStyle = C.ink;
+    ctx.fillText(lane, 4, y + lh / 2 + 4);
+    ctx.strokeStyle = C.line;
+    ctx.beginPath(); ctx.moveTo(left, y + lh); ctx.lineTo(w - right, y + lh); ctx.stroke();
+  });
+  for (const s of d.spans) {
+    const k = lanes.indexOf(s.resource);
+    if (k < 0) continue;
+    const x0 = X(s.t0), x1 = Math.max(X(s.t1), x0 + 1);
+    const y = top + k * lh + 3;
+    ctx.globalAlpha = s.unit % 2 ? 0.55 : 0.9;
+    ctx.fillStyle = C[s.resource];
+    ctx.fillRect(x0, y, x1 - x0, lh - 6);
+    ctx.globalAlpha = 1;
+    if (x1 - x0 > 12) {
+      ctx.fillStyle = C.surf;
+      ctx.textAlign = "center";
+      ctx.fillText(String(s.unit + 1), (x0 + x1) / 2, y + lh / 2 + 1);
+    }
+  }
+  ctx.fillStyle = C.fg;
+  ctx.textAlign = "center";
+  for (const t of d.done_at) {
+    const x = X(t);
+    ctx.beginPath(); ctx.moveTo(x - 4, top - 7); ctx.lineTo(x + 4, top - 7); ctx.lineTo(x, top - 1); ctx.fill();
+  }
+  ctx.fillStyle = C.ink;
+  ctx.textAlign = "left";
+  ctx.fillText("0 s", left, h - 4);
+  ctx.textAlign = "right";
+  ctx.fillText(`${tmax.toFixed(0)} s simulation time`, w - right, h - 4);
+}
+
+function grrHtml(r) {
+  const g = r.result;
+  const cls = g.verdict === "acceptable" ? "ok" : g.verdict === "not acceptable" ? "bad" : "warn";
+  const icon = cls === "ok" ? "✓" : cls === "bad" ? "✗" : "⚠";
+  const bar = (label, pct, note) => `<div class="p-row"><span class="p-label">${label}</span>` +
+    `<span class="p-bar"><i style="width:${Math.min(100, pct)}%"></i></span><span class="p-n">${pct.toFixed(1)} %</span></div>` +
+    (note ? `<div class="muted grr-note">${note}</div>` : "");
+  const align = r.alignment_ppm.map((a, j) => `A${j + 1}: ${a >= 0 ? "+" : ""}${a.toFixed(0)} ppm`).join(" · ");
+  const rows = r.data.map((part, i) => `<tr><td>P${i + 1}</td>${part.map((trials) =>
+    `<td class="num">${(trials.reduce((x, y) => x + y, 0) / trials.length).toFixed(2)}</td>`).join("")}</tr>`).join("");
+  return `<div class="grr-grid"><div><div class="tile hero"><div class="k">%GRR (study variation)</div>` +
+    `<div class="v">${g.pct_grr.toFixed(1)} %</div><div class="sub ${cls}">${icon} ${g.verdict} · ndc ${g.ndc}</div></div>` +
+    `<p class="muted">AIAG: below 10 % acceptable, 10–30 % conditionally acceptable, above 30 % not acceptable. ` +
+    `ndc ≥ 5 means the gauge separates at least five part categories.</p></div>` +
+    `<div>${bar("repeatability (EV)", g.pct_repeatability, "same appraiser, same part, re-clamped: noise + fixturing")}` +
+    `${bar("reproducibility (AV)", g.pct_reproducibility, `between stations: reference alignment ${align}`)}` +
+    `${bar("part variation (PV)", g.pct_part, "what the gauge should see: part-to-part scale error")}</div>` +
+    `<div class="stats-table"><table><thead><tr><th>part</th>${r.alignment_ppm.map((_, j) => `<th class="num">A${j + 1} mean [ppm]</th>`).join("")}` +
+    `</tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
 
 function drawHistogram(canvas, m, C) {
