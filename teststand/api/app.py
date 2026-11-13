@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -228,6 +228,20 @@ def create_app(cfg: RuntimeConfig | None = None, web_dir: Path = WEB_DIR) -> Fas
         if _db().conn.execute("SELECT 1 FROM batches WHERE id = ?", (batch_id,)).fetchone() is None:
             raise HTTPException(404, "batch not found")
         return to_dict(summarize(_db(), batch_id, bins=max(5, min(bins, 100))))
+
+    @app.get("/api/batches/{batch_id}/report.xlsx")
+    async def batch_xlsx(batch_id: int) -> Response:
+        from teststand.report.batch_xlsx import batch_workbook
+
+        try:
+            data = batch_workbook(_db(), batch_id)
+        except KeyError:
+            raise HTTPException(404, "batch not found") from None
+        return Response(
+            data,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"content-disposition": f'attachment; filename="batch-{batch_id}.xlsx"'},
+        )
 
     @app.get("/api/batches/{batch_id}/spc")
     async def batch_spc(batch_id: int, step: str, name: str, baseline: int = 25) -> dict[str, Any]:

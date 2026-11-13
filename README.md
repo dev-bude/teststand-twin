@@ -4,10 +4,10 @@
 direct-drive axis as the device under test, a power supply, a multimeter, a laser reference, a
 load cell, a SCARA robot, a fixture and a barcode scanner) talks a SCPI-like protocol to a Python
 test station: hardware abstraction layer, YAML-driven sequencer, SQLite results, Monte Carlo
-batches with Cp/Cpk. A browser UI shows the cell in 3D, the signals, the step timeline and every
+batches with Cp/Cpk, SPC, a cycle-time study and Gage R&R. A browser UI shows the cell in 3D, the signals, the step timeline and every
 byte on the wire — live, while faults are injected.
 
-![Demo: robot collision, emergency stop, recovery and retest; then a batch result](docs/demo.gif)
+![Demo: robot collision, emergency stop, recovery and retest; a console jog; batch SPC, cycle time and Gage R&R](docs/demo.gif)
 
 ## Quick start
 
@@ -28,7 +28,10 @@ python -m teststand serve                               # http://127.0.0.1:8000/
 
 In the UI: **Start unit** runs one unit through the whole cell; the **Scenarios** list plays guided
 demos (robot collision, worn part, corrupted replies, overheating …); **Faults** injects faults into
-a running test; **Batch** runs a Monte Carlo batch and shows yield, Pareto and Cpk.
+a running test; the **console** sends raw commands to the cell (or click the table in 3D to move
+the robot); the protocol log switches to a sequence diagram. **Batch** runs a Monte Carlo batch
+(optionally with drift) and shows yield, Pareto, Cpk and SPC control charts; its tabs compare
+sequential and pipelined handling as a Gantt chart and run a Gage R&R study.
 
 Headless:
 
@@ -36,6 +39,9 @@ Headless:
 python -m teststand run --cell --serial SN000417 --report unit.html   # one unit + HTML report
 python -m teststand scenario all                                       # every guided scenario
 python -m teststand batch --units 500 --seed 1 --workers 4             # yield, Pareto, Cp/Cpk
+python -m teststand batch --units 240 --drift backlash_wear --xlsx b.xlsx  # + SPC, Excel
+python -m teststand cycle --units 5                                    # sequential vs pipelined
+python -m teststand grr --misalignment-ppm 10                          # Gage R&R (ANOVA)
 ```
 
 ## Architecture
@@ -85,7 +91,12 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · physics and parameters:
   feed-forward, friction, backlash, encoder, thermal), a SCARA robot with analytic inverse
   kinematics, deterministic seeding, a single-threaded Asio server.
 - **Production statistics**: Monte Carlo batches with part-to-part variation, reproducible per seed,
-  yield, failure Pareto, histograms and Cp/Cpk.
+  yield, failure Pareto, histograms and Cp/Cpk; I-MR control charts with Western Electric rules
+  that catch a slow drift before the yield drops; Gage R&R (ANOVA) showing how a misaligned
+  reference sensor turns into reproducibility error.
+- **Cell throughput**: a buffer station lets the robot stage the next unit during the test;
+  device-scoped completion waits keep robot and tester independent; the cycle-time gain is
+  measured, not assumed.
 - **Engineering practice**: GoogleTest and pytest suites, golden protocol transcripts shared by C++
   and Python, integration tests against the real simulator, ruff and `mypy --strict`, CI on Linux
   (gcc, clang) and Windows (MSVC).

@@ -3,9 +3,9 @@
     python -m teststand serve &          # UI on :8000
     python scripts/record_demo.py --out docs/demo.gif
 
-Script: robot-collision scenario (fault, emergency stop, recovery, retest) at speed 10, then the
-batch page with the latest stored batch. Needs Chrome/Chromium, ffmpeg and the `websockets`
-package (installed with uvicorn[standard]).
+Script: robot-collision scenario (fault, emergency stop, recovery, retest) at speed 10, a jog
+from the operator console, then the batch page (latest stored batch, cycle-time and Gage R&R
+studies). Needs Chrome/Chromium, ffmpeg and the `websockets` package (uvicorn[standard]).
 """
 
 from __future__ import annotations
@@ -125,9 +125,28 @@ async def record(url: str, frames_dir: Path, fps: float, chrome: str, port: int)
             await grab(9)  # pick, collision, error held, recovery
             await speed(10)
             await grab(20)  # recovery, retest, PASS
+            await speed(2)
+            for cmd in ("ROBOT1:MOVE 0.35 -0.15", "ROBOT1:HOME"):  # operator console jog
+                await page.js(
+                    "(() => { const i = document.getElementById('console-in');"
+                    f" i.value = '{cmd}'; i.dispatchEvent(new KeyboardEvent('keydown',"
+                    " {key: 'Enter', bubbles: true})); return 1; })()"
+                )
+                await grab(3)
             await page.js("document.getElementById('view-batch').click()")
             await asyncio.sleep(1.5)
-            await grab(4)  # batch result
+            await grab(4)  # batch result with SPC
+            await page.js("document.querySelector('.tabs button[data-tab=cycle]').click()")
+            await page.js("document.getElementById('cy-run').click()")
+            await asyncio.sleep(25)  # the cycle study runs off camera
+            await grab(3)
+            await page.js("document.querySelector('.tabs button[data-tab=grr]').click()")
+            await page.js(
+                "(() => { const m = document.getElementById('g-mis'); m.value = '10';"
+                " document.getElementById('g-run').click(); return 1; })()"
+            )
+            await asyncio.sleep(20)
+            await grab(4)
             return count
     finally:
         proc.terminate()

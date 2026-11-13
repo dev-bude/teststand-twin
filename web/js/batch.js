@@ -29,6 +29,7 @@ export class BatchView {
           <button id="b-start" class="primary">Start batch</button>
           <button id="b-stop" class="danger">Stop</button>
           <select id="b-list" title="stored batches"></select>
+          <button id="b-xlsx" title="download the selected batch as an Excel workbook">Excel</button>
         </div>
         <div class="progress"><div class="fill"></div><span class="text mono">no batch yet</span></div>
       </div>
@@ -72,6 +73,10 @@ export class BatchView {
     this.tooltip = $(".tooltip", root);
     $("#b-start", root).addEventListener("click", () => this.start());
     $("#b-stop", root).addEventListener("click", () => this.api("/api/batch/stop", {}).catch(() => {}));
+    $("#b-xlsx", root).addEventListener("click", () => {
+      const id = $("#b-list", root).value;
+      if (id) location.href = `/api/batches/${id}/report.xlsx`;
+    });
     $("#b-list", root).addEventListener("change", (e) => { if (e.target.value) this.load(Number(e.target.value)); });
     $("#b-table", root).addEventListener("click", () => {
       const t = $(".stats-table", root), g = $(".hist-grid", root);

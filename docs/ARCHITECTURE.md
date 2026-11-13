@@ -259,6 +259,13 @@ primitives in the simulator: `ROBOT1:MOVE <x_mm> <y_mm>` (Z must be up, target r
   Appraisers are stations with different reference alignment (`ref_scale_err`). Aligned: ~21 %
   (conditionally acceptable); 10 ppm: ~59 %; 30 ppm: ~90 %.
 
+## Batch export
+
+`report/batch_xlsx.py` writes a batch as an Excel workbook (sheets Summary, Capability, Pareto,
+SPC, Units — one row per unit with every measurement as a column, sorted by serial).
+`GET /api/batches/{id}/report.xlsx`, the **Excel** button on the batch page, or
+`teststand batch ... --xlsx batch.xlsx`.
+
 ## Extension points
 
 **Add an instrument driver:** implement the matching interface in `teststand/hal/interfaces.py`,

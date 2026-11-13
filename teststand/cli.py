@@ -162,6 +162,11 @@ async def _batch(args: argparse.Namespace) -> int:
                 f"{first['index'] + 1}: rule {first['rule']} ({first['text']})"
             )
     print("  (no other alarms)")
+    if args.xlsx:
+        from teststand.report.batch_xlsx import batch_workbook
+
+        Path(args.xlsx).write_bytes(batch_workbook(db, batch_id))
+        print(f"\nworkbook: {args.xlsx}")
     db.close()
     return 0
 
@@ -262,6 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     batch.add_argument("--units", type=int, default=100)
     batch.add_argument("--seed", type=int, default=1)
     batch.add_argument("--workers", type=int, default=4)
+    batch.add_argument("--xlsx", help="write the batch report as an Excel workbook")
     batch.add_argument(
         "--speed", default="max", help="accepted for compatibility; batches run LOCKSTEP"
     )

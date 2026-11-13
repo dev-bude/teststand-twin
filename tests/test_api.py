@@ -177,3 +177,28 @@ def test_scenario_endpoint(client: TestClient) -> None:
     while client.get("/api/state").json()["not_ready"] and time.monotonic() < deadline:
         time.sleep(0.05)
     assert client.post("/api/run", json={}).status_code == 200
+
+
+def test_batch_excel_export(tmp_path: Path) -> None:
+    import io
+
+    from openpyxl import load_workbook
+
+    from teststand.core.step import Measurement, Verdict
+    from teststand.report.batch_xlsx import batch_workbook
+    from teststand.storage.db import Database, UnitMeta
+
+    db = Database(tmp_path / "x.db")
+    bid = db.create_batch(seed=1, units=2, sequence="s", params={"drift": "none"})
+    for i, (verdict, v) in enumerate([("PASS", 1.0), ("FAIL", 9.0)]):
+        uid = db.create_unit(
+            UnitMeta(serial=f"MC1-{i:05d}", sequence="s", sequence_hash="", batch_id=bid)
+        )
+        m = Measurement("m", v, "um", 0.0, 5.0, Verdict(verdict))
+        db.add_step_result(uid, "st", verdict, 10, [m])
+        db.finish_unit(uid, verdict, None if verdict == "PASS" else "st.m", {})
+    wb = load_workbook(io.BytesIO(batch_workbook(db, bid)))
+    assert wb.sheetnames == ["Summary", "Capability", "Pareto", "SPC", "Units"]
+    units = list(wb["Units"].values)
+    assert units[0] == ("serial", "verdict", "fail reason", "st.m")
+    assert units[2] == ("MC1-00001", "FAIL", "st.m", 9.0)
