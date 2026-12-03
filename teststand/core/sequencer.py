@@ -22,10 +22,10 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, TypeVar
 
 from teststand.core.events import EventBus
 from teststand.core.limits import Verdict, check
@@ -36,6 +36,8 @@ from teststand.hal.tap import ProtocolEvent
 from teststand.storage.db import Database, UnitMeta
 
 log = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 
 class State(StrEnum):
@@ -72,6 +74,27 @@ class UnitResult:
 # Hooks for the handling flow (robot, fixture, scanner) added in M5. A hook may return the
 # scanned serial number.
 HandlingHook = Callable[[], Awaitable[str | None]]
+
+
+async def _run_with_timeout(coro: Coroutine[Any, Any, _T], timeout_s: float) -> _T:
+    """Like ``asyncio.wait_for``, but the timeout always wins.
+
+    On Python 3.11 a ``wait_for`` nested inside the awaited coroutine can swallow the cancellation
+    when its own future completes in the same loop iteration; the step then runs to the end and
+    the timeout is lost. Here the step is cancelled until it has really stopped.
+    """
+    task = asyncio.ensure_future(coro)
+    try:
+        done, _ = await asyncio.wait({task}, timeout=timeout_s)
+        if done:
+            return task.result()
+        raise TimeoutError
+    finally:
+        while not task.done():
+            task.cancel()
+            await asyncio.wait({task}, timeout=0.05)
+        if not task.cancelled():
+            task.exception()  # mark as retrieved
 
 
 class Sequencer:
@@ -254,7 +277,7 @@ class Sequencer:
                 )
                 t0 = time.perf_counter()
                 try:
-                    readings = await asyncio.wait_for(step.run(ctx), spec.timeout_s)
+                    readings = await _run_with_timeout(step.run(ctx), spec.timeout_s)
                     measurements = [
                         Measurement(
                             r.name,

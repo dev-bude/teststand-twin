@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from pathlib import Path
 from typing import Any
 
@@ -142,3 +143,26 @@ async def test_same_seed_same_measurements(station: Station, db: Database) -> No
         return [m.value for s in r.steps for m in s.measurements]
 
     assert await once() == await once()
+
+
+async def test_step_timeout_wins_over_a_swallowed_cancellation() -> None:
+    # Python 3.11: a wait_for nested in the step can swallow the cancellation when its future
+    # completes in the same loop iteration; the step timeout must still be reported.
+    from teststand.core.sequencer import _run_with_timeout
+
+    stopped = False
+
+    async def stubborn() -> int:
+        nonlocal stopped
+        with contextlib.suppress(asyncio.CancelledError):  # swallowed once, like the 3.11 race
+            await asyncio.sleep(10)
+        try:
+            await asyncio.sleep(10)
+        finally:
+            stopped = True
+        return 1
+
+    with pytest.raises(TimeoutError):
+        await _run_with_timeout(stubborn(), 0.02)
+    assert stopped
+    assert await _run_with_timeout(asyncio.sleep(0, result=7), 1.0) == 7

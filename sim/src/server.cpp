@@ -161,8 +161,7 @@ class TelemetryConnection : public std::enable_shared_from_this<TelemetryConnect
 
 Server::Server(asio::io_context& io, Cell& cell, const std::string& bind,
                std::uint16_t control_port, std::uint16_t telemetry_port)
-    : io_(io),
-      cell_(cell),
+    : cell_(cell),
       control_(io, tcp::endpoint(asio::ip::make_address(bind), control_port)),
       telemetry_(io, tcp::endpoint(asio::ip::make_address(bind), telemetry_port)),
       timer_(io) {}

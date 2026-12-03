@@ -37,7 +37,6 @@ class Server {
   void schedule_tick();
   void tick();
 
-  asio::io_context& io_;
   Cell& cell_;
   asio::ip::tcp::acceptor control_;
   asio::ip::tcp::acceptor telemetry_;
