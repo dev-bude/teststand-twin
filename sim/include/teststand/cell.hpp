@@ -18,7 +18,7 @@ namespace teststand {
 
 enum class ClockMode : std::uint8_t { Realtime, Lockstep };
 
-// Protocol error codes (docs: internal PROTOCOL.md).
+// Protocol error codes (see docs/PROTOCOL.md).
 namespace err {
 inline constexpr int kSyntax = 1;
 inline constexpr int kUnknown = 2;

@@ -69,8 +69,9 @@ flowchart LR
   MC --> SEQ
 ```
 
-Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · physics and parameters:
-[docs/MODEL.md](docs/MODEL.md) · SQL examples: [docs/QUERIES.md](docs/QUERIES.md).
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · wire protocol:
+[docs/PROTOCOL.md](docs/PROTOCOL.md) · physics and parameters: [docs/MODEL.md](docs/MODEL.md) ·
+SQL examples: [docs/QUERIES.md](docs/QUERIES.md).
 
 ## What this demonstrates
 

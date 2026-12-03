@@ -1,22 +1,24 @@
 # Architecture
 
 ```
- Browser UI  <── WebSocket/HTTP ──>  Python backend (FastAPI)          [M6]
-                                      │  sequencer · steps              [M4]
-                                      │  HAL drivers · protocol tap     [M3]
+ Browser UI  <── WebSocket/HTTP ──>  Python backend (FastAPI)
+                                      │  sequencer · steps · batch runner
+                                      │  HAL drivers · protocol tap
                                       │
                  TCP control (SCPI-like, request/response, n clients)
                  TCP telemetry (JSON lines, ≤ 50 Hz)
                                       │
-                            C++ simulator (teststand-sim)               [M1, M2]
+                            C++ simulator (teststand-sim)
 ```
+
+Wire protocol: [PROTOCOL.md](PROTOCOL.md) · physics and parameters: [MODEL.md](MODEL.md).
 
 ## Simulator (`sim/`)
 
 | Layer | Files | Role |
 |---|---|---|
-| Models | `axis`, `trajectory`, `rng` | DUT physics at 1 kHz, deterministic PRNG (see [MODEL.md](MODEL.md)) |
-| Cell | `cell` | world: axis + PSU + DMM + REF + LOAD, faults, error queue, clock, telemetry frame |
+| Models | `axis`, `trajectory`, `robot`, `rng` | DUT physics at 1 kHz, SCARA kinematics and joint profiles, deterministic PRNG (see [MODEL.md](MODEL.md)) |
+| Cell | `cell` | world: axis + PSU + DMM + REF + LOAD, robot, fixture, scanner, tray / buffer / bins and the units in them, interlocks, faults, error queue, clock, telemetry frame |
 | Protocol | `protocol`, `line_framer` | `Session` turns a command line into a `Reply`; no sockets, so golden transcripts test it directly |
 | Transport | `server`, `main` | single-threaded Asio: control + telemetry acceptors, a 2 ms tick drives REALTIME, `*OPC?` waits and telemetry pacing |
 
@@ -30,6 +32,7 @@ time only inside `*OPC?` and `SIM:WAIT`, which makes runs reproducible bit for b
       │  only knows the interfaces (SI units)
       ▼
  interfaces.py   PowerSupply · Multimeter · LinearAxis · ReferenceSensor · LoadCell
+      │          Robot · Fixture · Scanner
       │
       ├── sim_driver.py      teststand-sim protocol, mm ↔ m conversion
       └── vendor_psu.py      a different PSU dialect (VSET / ISET / OUT / VOUT?)
@@ -71,10 +74,10 @@ Every line is a `ProtocolEvent`:
 | `ts` | wall clock |
 | `sim_t` | simulation time from the response timestamp (`SYST:TSTAMP ON`) |
 | `dir` | `tx`, `rx`, `evt` (timeout, retry, resync, stale line) |
-| `device` | `PSU1`, `DMM1`, `DUT`, `REF1`, `LOAD1`, `SIM` |
+| `device` | command prefix: `PSU1`, `DMM1`, `DUT`, `REF1`, `LOAD1`, `ROBOT1`, `FIXTURE1`, `SCAN1`, `TRAY`, `BIN`; `SIM` for cell-level commands |
 | `latency_ms` | request → response |
 | `level` | `info`, `warn`, `error` (`ERR` replies are errors) |
-| `channel` | `ctrl`, `safety`, `psu` |
+| `channel` | `ctrl`, `safety`, `psu`, `console` |
 | `unit_id`, `step_id` | set by the sequencer via `Tap.context()` (per asyncio task) |
 
 Subscribers (storage, WebSocket, logging) can fail without affecting instrument traffic.
@@ -89,7 +92,7 @@ Subscribers (storage, WebSocket, logging) can fail without affecting instrument 
                           ├─ per step: timeout · retries · on_fail continue|abort
                           ├─ Step.run(ctx) → readings (name, value, unit)
                           ├─ limits from the YAML → Measurement + verdict
-                          └─ events ──► EventBus ──► CLI · storage · WebSocket (M6)
+                          └─ events ──► EventBus ──► CLI · storage · WebSocket
 ```
 
 **Steps measure, the sequence judges.** A step returns raw readings; limits live in the YAML and
@@ -121,9 +124,10 @@ verdict, every measurement as a limit bar, instrument IDs, protocol log excerpt.
 ## Cell flow and scenarios (`core/handling.py`, `scenarios.py`)
 
 `CellHandling` provides the sequencer hooks: `load` (pick from the tray, place in the fixture,
-then the robot returns HOME while the fixture clamps), `scan` (read the serial, with retries) and `unload` (unclamp, pick, place in the PASS or
-FAIL bin, return HOME). After every motion it checks the device state, so a collision or a clamp fault becomes
-an ERROR with the device's code and takes the emergency path (robot abort, drive off, supply off).
+then the robot returns HOME while the fixture clamps), `scan` (read the serial, with retries) and
+`unload` (unclamp, pick, place in the PASS or FAIL bin, return HOME). After every motion it checks
+the device state, so a collision or a clamp fault becomes an ERROR with the device's code and takes
+the emergency path (robot abort, drive off, supply off).
 `recover()` resets robot and fixture and moves a stranded unit to the FAIL bin.
 
 **Scenarios** (`scenarios/*.yaml`, `python -m teststand scenario --list`) script a demo run: the
@@ -161,8 +165,13 @@ task reads the telemetry stream.
 | `POST /api/abort`, `POST /api/recover` | operator abort; reset robot/fixture and clear a stranded unit |
 | `POST /api/faults` `{name, on, value?}`, `GET /api/faults` | fault injection |
 | `POST /api/speed` `{speed}` | simulation speed factor |
+| `GET /api/state` | current snapshot |
+| `POST /api/command` `{line}` | operator console: one raw protocol line, reply verbatim |
 | `GET /api/scenarios`, `POST /api/scenarios/{name}` | demo scenarios |
 | `GET /api/units`, `/api/units/{id}`, `…/log`, `…/telemetry`, `…/report` | stored runs, replay data, HTML report |
+| `POST /api/batch`, `POST /api/batch/stop`, `GET /api/batches` | Monte Carlo batch: start, stop, list |
+| `GET /api/batches/{id}/stats`, `…/spc`, `…/report.xlsx` | batch statistics, control charts, Excel export |
+| `POST /api/cycle`, `POST /api/grr` | cycle-time study, Gage R&R study |
 | `WS /ws` | `hello` snapshot, then `telemetry`, `log`, `state`, `step`, `unit`, `faults`, `speed`, `scenario`, `error` |
 
 **Control path.** Fault toggles, speed and abort use the station's *safety* connection: the *ctrl*
@@ -173,7 +182,7 @@ written to the `telemetry` table at the end of the unit; together with `protocol
 the run in the UI. The stream is paced in wall time (≤ 50 Hz), so at speed ×5 the recorded
 resolution is about 0.1 s of simulation time.
 
-**UI** (vanilla ES modules, no build step, uPlot vendored in `web/vendor/`):
+**UI** (vanilla ES modules, no build step, uPlot and three.js vendored in `web/vendor/`):
 
 | Module | Role |
 |---|---|
@@ -184,11 +193,12 @@ resolution is about 0.1 s of simulation time.
 | `cell3d.js` | 3D view (three.js, vendored with an import map): SCARA robot driven by joint angles, continuous Z lift and gripper closure; fixture jaws, DUT carriage, units in tray / gripper / fixture / bins; target ring, path and tool trail; orbit / zoom, reset view; falls back to the 2D view without WebGL |
 | `axisview.js` | DUT axis side view: rail 0…200 mm, carriage at REF1, setpoint marker, encoder − reference error and backlash band drawn ×1000 |
 | `theme.js` | theme tokens; default ISA-101 grey, dark variant |
+| `batch.js` | batch page: statistics, SPC charts, cycle-time Gantt, Gage R&R |
+| `main.js` | WebSocket with reconnect, controls, replay of stored runs, one `requestAnimationFrame` loop |
 
 **Visual rules (ANSI/ISA-101 high-performance HMI).** Equipment and normal values are grey; colour
 is reserved for abnormal states (alarm red, warning amber) and verdicts. A value is shown in
 context — against its limits on a bar or a reference line — not as a bare number.
-| `main.js` | WebSocket with reconnect, controls, replay of stored runs, one `requestAnimationFrame` loop |
 
 **Scenarios in the UI.** The control panel lists every scenario; starting one shows a narration
 banner over the cell view (title, what will happen, each fault as it is injected) and, at the end,
@@ -286,4 +296,6 @@ table, a golden transcript in `tests/golden/`.
 |---|---|---|
 | model | `sim/tests` (GoogleTest) | physics, controller, determinism, config |
 | protocol | `tests/golden/*.txt` | shared transcripts, run by C++ (no sockets) and Python (live TCP) |
-| integration | `tests/` (pytest) | spawn the real simulator on free ports: client policy, drivers, telemetry, emergency stop |
+| integration | `tests/` (pytest) | spawn the real simulator on free ports: client policy, drivers, telemetry, emergency stop, sequencer, every scenario, batch reproducibility |
+| analysis | `tests/` (pytest) | statistics, SPC rules and Gage R&R on synthetic data |
+| API | `tests/` (pytest) | REST and WebSocket, including a real uvicorn server |
