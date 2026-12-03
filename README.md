@@ -1,5 +1,7 @@
 # teststand-twin
 
+[![CI](https://github.com/dev-bude/teststand-twin/actions/workflows/ci.yml/badge.svg)](https://github.com/dev-bude/teststand-twin/actions/workflows/ci.yml)
+
 **A digital twin of an automated end-of-line test cell.** A C++ physics simulator (a linear
 direct-drive axis as the device under test, a power supply, a multimeter, a laser reference, a
 load cell, a SCARA robot, a fixture and a barcode scanner) talks a SCPI-like protocol to a Python
